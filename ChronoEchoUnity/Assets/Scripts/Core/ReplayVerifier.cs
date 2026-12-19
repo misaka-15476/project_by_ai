@@ -96,6 +96,7 @@ namespace ChronoEcho.Core
                 SlashPressed = input.SlashPressed,
                 EchoPressed = input.EchoPressed,
                 RetryCheckpoint = input.RetryCheckpoint,
+                AttackHeld = input.AttackHeld,
                 AimX = input.AimX,
                 AimY = input.AimY,
             };

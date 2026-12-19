@@ -215,6 +215,7 @@ namespace ChronoEcho.Core
                     events.Add(new GameEvent
                     {
                         Type = GameEventType.Slash,
+                          Strike = Strike,
                         X = X + W * 0.5f,
                         Y = Y + H * 0.5f,
                         DirX = SlashDirX,

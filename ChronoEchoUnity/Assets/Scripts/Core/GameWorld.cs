@@ -404,6 +404,7 @@ namespace ChronoEcho.Core
                     DashPressed = input.DashPressed || _latchedDash,
                     SlashPressed = input.SlashPressed || _latchedSlash,
                     EchoPressed = input.EchoPressed || _latchedEcho,
+                    AttackHeld = input.AttackHeld,
                     AimX = useLatchedSlashAim ? _latchedAimX : input.AimX,
                     AimY = useLatchedSlashAim ? _latchedAimY : input.AimY,
                 }
@@ -429,7 +430,7 @@ namespace ChronoEcho.Core
             // ---------------------------------------------------------------------
             // 1. Player input, physics, Chrono-Echo record/playback, Echo head-bounce
             // ---------------------------------------------------------------------
-            if (effectiveInput.EchoPressed)
+            if (effectiveInput.EchoPressed && Player.JamTicks == 0)
             {
                 Echo.HandleToggle(Player, events);
             }
@@ -492,6 +493,25 @@ namespace ChronoEcho.Core
                 });
             }
 
+            if (Level.Id == "dojo")
+            {
+                for (int i = 0; i < Enemies.Count; i++)
+                    if (Enemies[i].Dummy && !Enemies[i].Alive && Tick - Enemies[i].LastStrikeTick > 120)
+                    {
+                        Enemies[i] = new EnemyEntity(Level.Enemies[i]);
+                        events.Add(new GameEvent { Type=GameEventType.DummyReset });
+                    }
+            }
+            int attacks = events.Count;
+            for (int i = 0; i < attacks; i++)
+            {
+                var attack = events[i];
+                float range = Math.Abs(Player.X + Player.W / 2 - attack.X);
+                if (attack.Type == GameEventType.HammerSlam && range < 85 && Math.Abs(Player.Y - attack.Y) < 43 && !Player.Dodge(events))
+                    Player.Damage(2, events, Player.X - attack.X, DamageSource.Enemy);
+                if (attack.Type == GameEventType.JamFire && range < 135 && !Player.Dodge(events))
+                    Player.JamTicks = 90;
+            }
             ResolveSlashesAndParries(events);
             UpdateBullets(closedGates, events);
 
@@ -525,7 +545,7 @@ namespace ChronoEcho.Core
                         {
                             float enemyCenterX = eRect.X + eRect.W * 0.5f;
                             float knockX = playerCenterX >= enemyCenterX ? 1f : -1f;
-                            Player.Damage(1, events, knockX, DamageSource.Enemy);
+                            if (!Player.Dodge(events)) Player.Damage(1, events, knockX, DamageSource.Enemy);
                             tookContact = true;
                             break;
                         }
@@ -538,7 +558,7 @@ namespace ChronoEcho.Core
                         {
                             float bossCenterX = bRect.X + bRect.W * 0.5f;
                             float knockX = playerCenterX >= bossCenterX ? 1f : -1f;
-                            Player.Damage(1, events, knockX, DamageSource.Boss);
+                            if (!Player.Dodge(events)) Player.Damage(1, events, knockX, DamageSource.Boss);
                         }
                     }
                 }
@@ -564,8 +584,11 @@ namespace ChronoEcho.Core
             // 6. Goal Clear Check (only if alive AND boss defeated / absent)
             // ---------------------------------------------------------------------
             bool bossCleared = Boss == null || !Boss.Alive;
+            if (Level.Id == "dojo")
+                bossCleared = !Enemies.Exists(e => e.Alive && (e.Hammer || e.Drone));
             if (bossCleared && Physics2D.IsRectTouchingGoal(Level, Player.GetRect()))
             {
+                if (Level.Id == "dojo") events.Add(new GameEvent { Type=GameEventType.TrainingClear });
                 Cleared = true;
                 Rank = ComputeRank();
                 Mode = GameMode.Victory;
@@ -1341,9 +1364,25 @@ namespace ChronoEcho.Core
                 MarkSlashHit(owner, eventId, key);
 
                 StrikeKind strike = owner == BulletOwner.Echo ? Echo.Strike : Player.Strike;
-                EnemyDamageResult res = enemy.Damage(1, events, attackerX, false, owner == BulletOwner.Echo);
+                bool fromEcho = owner == BulletOwner.Echo;
+                bool cross = enemy.LastEcho != fromEcho && Tick - enemy.LastStrikeTick <= 24;
+                bool heavy = strike == StrikeKind.Charged;
+                bool execute = heavy && (enemy.Hammer || enemy.Drone) && enemy.Stunned && !fromEcho;
+                int power = execute ? enemy.Hp : heavy ? 3 : strike == StrikeKind.Riposte || cross ? 2 : 1;
+                EnemyDamageResult res = enemy.Damage(power, events, attackerX, heavy || cross, fromEcho);
                 if (res.Dealt > 0)
                 {
+                    enemy.LastEcho = fromEcho;
+                    enemy.LastStrikeTick = Tick;
+                    void Signal(GameEventType type) => events.Add(new GameEvent { Type=type, X=enemy.X+enemy.W/2, Y=enemy.Y+enemy.H/2 });
+                    if (cross) Signal(GameEventType.Cross);
+                    if (execute) Signal(GameEventType.Execute);
+                    if (!fromEcho && strike == StrikeKind.Plunge) Signal(GameEventType.Pogo);
+                    if (enemy.Alive && !enemy.Stunned && !enemy.Dummy && (enemy.Hammer || enemy.Drone || enemy.Kind != EnemyKind.Turret))
+                    {
+                        enemy.Poise -= heavy ? 3 : strike == StrikeKind.Finisher ? 2 : 1;
+                        if (enemy.Poise <= 0) { enemy.BreakPoise(); Signal(GameEventType.PoiseBreak); }
+                    }
                     enemy.ApplyImpact(strike, attackerX);
                     if (owner == BulletOwner.Player) Player.OnStrikeDamage();
                 }
@@ -1392,7 +1431,9 @@ namespace ChronoEcho.Core
                     }
                     else
                     {
-                        BossDamageResult res = Boss.Damage(1, attackerX, false, events);
+                        var bossStrike = owner == BulletOwner.Player ? Player.Strike : Echo.Strike;
+                        int damage = bossStrike == StrikeKind.Charged ? 3 : bossStrike == StrikeKind.Riposte ? 2 : 1;
+                        BossDamageResult res = Boss.Damage(damage, attackerX, false, events);
                         if (res.Dealt > 0 && owner == BulletOwner.Player) Player.OnStrikeDamage();
                         if (res.Blocked && owner == BulletOwner.Player && res.KnockbackDir != 0)
                         {
@@ -1529,7 +1570,7 @@ namespace ChronoEcho.Core
                     if (Player.Alive &&
                         SegmentIntersectsRect(b.PrevX, b.PrevY, endX, endY, pRect, b.Radius))
                     {
-                        Player.Damage(1, events, b.Vx, DamageSource.Projectile);
+                        if (!Player.Dodge(events)) Player.Damage(1, events, b.Vx, DamageSource.Projectile);
                         consumed = true;
                     }
                 }

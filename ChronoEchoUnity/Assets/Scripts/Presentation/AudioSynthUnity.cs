@@ -22,7 +22,8 @@ namespace ChronoEcho.Presentation
         private AudioClip _plateOffClip;
         private readonly Dictionary<GameEventType, AudioClip> _imported = new Dictionary<GameEventType, AudioClip>();
         private AudioClip _respawn;
-        private AudioSource _music;
+        private AudioSource _music, _charging;
+        private readonly Dictionary<StrikeKind, AudioClip> _swings = new Dictionary<StrikeKind, AudioClip>();
         private readonly Dictionary<string, AudioClip> _tracks = new Dictionary<string, AudioClip>();
         private string _trackName;
         private int _nextVoice;
@@ -86,6 +87,26 @@ namespace ChronoEcho.Presentation
             Bind(GameEventType.Parry, "perfect_parry");
             Bind(GameEventType.ShieldBreak, "shield_break");
             Bind(GameEventType.PlayerHit, "player_hurt");
+            Bind(GameEventType.ChargeStart, "charge_start");
+            Bind(GameEventType.ChargeReady, "charge_ready");
+            Bind(GameEventType.PerfectDodge, "perfect_dodge");
+            Bind(GameEventType.PoiseBreak, "poise_break");
+            Bind(GameEventType.Cross, "echo_cross");
+            Bind(GameEventType.Pogo, "pogo_hit");
+            Bind(GameEventType.HammerWarn, "hammer_warn");
+            Bind(GameEventType.HammerSlam, "hammer_slam");
+            Bind(GameEventType.JamLock, "jammer_lock");
+            Bind(GameEventType.JamFire, "jammer_fire");
+            Bind(GameEventType.Execute, "execute");
+            Bind(GameEventType.DummyReset, "dummy_reset");
+            Bind(GameEventType.TrainingClear, "training_success");
+            string[] sounds = { "combo_one","combo_two","combo_three","air_slash","uppercut","downstrike","dash_cut","charge_release","riposte","execute" };
+            for (int i=0;i<sounds.Length;i++) _swings[(StrikeKind)(i+1)] = Resources.Load<AudioClip>("Audio/SFX/" + sounds[i]);
+            Bind(GameEventType.ShieldBlock, "armor_hit");
+            _charging = gameObject.AddComponent<AudioSource>();
+            _charging.loop = true;
+            _charging.playOnAwake = false;
+            _charging.clip = Resources.Load<AudioClip>("Audio/SFX/charge_loop");
             _respawn = Resources.Load<AudioClip>("Audio/SFX/player_respawn");
             _music = gameObject.AddComponent<AudioSource>();
             _music.playOnAwake = false;
@@ -105,6 +126,10 @@ namespace ChronoEcho.Presentation
 
         public void UpdateMusic(WorldView view)
         {
+            bool charging = !_muted && view.Mode == GameMode.Playing && view.Player.ChargeTicks >= 18;
+            _charging.volume = _volume * .32f;
+            if (charging && !_charging.isPlaying) _charging.Play();
+            if (!charging && _charging.isPlaying) _charging.Stop();
             if (view.Mode == GameMode.Paused)
             {
                 if (_music.isPlaying) _music.Pause();
@@ -117,6 +142,7 @@ namespace ChronoEcho.Presentation
                     Mathf.Abs(enemy.Y - view.Player.Y) < 120) _combatUntil = view.ElapsedSec + 4;
             }
             string name = view.Mode == GameMode.Title ? "Echoes_of_Tomorrow"
+                : view.Level.Id == "dojo" ? "Clockwork_Dojo"
                 : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Protocol_Collapse" : "ARCHON_0")
                 : _combatUntil > view.ElapsedSec ? "Temporal_Rush" : "Broken_Clockwork";
             if (_music.clip != null && !_music.isPlaying) _music.UnPause();
@@ -148,7 +174,7 @@ namespace ChronoEcho.Presentation
             }
             else
             {
-                clip = GetClip(ev.Type);
+                clip = ev.Type == GameEventType.Slash && _swings.TryGetValue(ev.Strike, out var swing) ? swing : GetClip(ev.Type);
                 switch (ev.Type)
                 {
                     case GameEventType.Land:

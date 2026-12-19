@@ -10,7 +10,7 @@ namespace ChronoEcho.Presentation
         {
             if (!Assets.TryGetValue(id, out Sprite sprite) || !sprite)
             {
-                sprite = Resources.Load<Sprite>("Art/Sliced/V02/" + id);
+                sprite = Resources.Load<Sprite>("Art/Sliced/V02/" + id) ?? Resources.Load<Sprite>("Art/Sliced/V03/" + id);
                 if (!sprite) throw new System.InvalidOperationException("Missing sprite: " + id);
                 Assets[id] = sprite;
             }

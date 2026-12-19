@@ -202,6 +202,7 @@ namespace ChronoEcho.Presentation
         {
             EnsureInitialized();
             _playerMotion = _echoMotion = default;
+            _finishUntil = 0;
             _enemyTimes.Clear();
             _plateDepth.Clear();
             _playerScarfReady = false;
@@ -395,6 +396,15 @@ namespace ChronoEcho.Presentation
             float sy = p.SquashY > 0.05f ? p.SquashY : 1f;
             _playerRenderer.transform.localScale = new Vector3(sx, sy, 1f);
 
+            int combatFrame = Mathf.Clamp((int)((14 - p.SlashTimer * 120 + .01f) * 6 / 14), 0, 5);
+            if (p.Alive && (p.Strike != StrikeKind.None || p.ChargeTicks >= 18 || p.CounterTicks > 36 || _finishUntil > _visualTime))
+            {
+                _playerRenderer.sprite = _finishUntil > _visualTime ? Art02.Get("Hero_Finish_0_" + Mathf.Clamp(5 - (int)((_finishUntil - _visualTime)*20),0,5))
+                    : p.Strike != StrikeKind.None ? CombatPose(p.Strike, combatFrame)
+                    : p.CounterTicks > 36 ? Art02.Get("Hero_Dash_1_" + (54-p.CounterTicks)/3)
+                    : Art02.Get(p.ChargeTicks < 60 ? "Hero_Charge_0_" + (p.ChargeTicks-18)/7 : "Hero_Charge_1_" + (int)(_visualTime*10)%6);
+                Fit(_playerRenderer, facing * 1.22f, 1.4f);
+            }
             // Invuln blink & dash glow
             bool blinkOff = !ReduceFlash && p.InvulnTimer > 0f && (Mathf.FloorToInt(_visualTime * 24f) % 2 == 0);
             if (p.Dashing)
@@ -424,16 +434,36 @@ namespace ChronoEcho.Presentation
             _playerSlashRenderer.gameObject.SetActive(showSlash);
             if (showSlash)
             {
-                _playerSlashRenderer.sprite = Animations.Fx(0, _playerMotion.SlashFrame, _art.SlashArc);
+                _playerSlashRenderer.sprite = Blade(p.Strike, combatFrame);
                 Vector2 dir = SimDirToUnity(p.SlashDirX, p.SlashDirY);
                 if (dir.sqrMagnitude < 0.0001f) dir = new Vector2(facing, 0f);
                 dir.Normalize();
                 float deg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
                 _playerSlashRenderer.transform.position = center + new Vector3(dir.x * 0.45f, dir.y * 0.45f, 0f);
                 _playerSlashRenderer.transform.rotation = Quaternion.Euler(0f, 0f, deg);
-                _playerSlashRenderer.transform.localScale = Vector3.one * 1.15f;
+                _playerSlashRenderer.transform.localScale = Vector3.one * 1.9f;
                 _playerSlashRenderer.color = new Color(1f, 1f, 1f, Mathf.Clamp01(p.SlashTimer * 8f));
             }
+        }
+
+        private static Sprite CombatPose(StrikeKind strike, int frame)
+        {
+            string row = strike switch
+            {
+                StrikeKind.Air => "Hero_Air_0", StrikeKind.Plunge => "Hero_Air_1",
+                StrikeKind.Rising => "Hero_Air_2", StrikeKind.Dash => "Hero_Dash_0",
+                StrikeKind.Riposte => "Hero_Dash_2", StrikeKind.Charged => "Hero_Charge_2",
+                StrikeKind.Second => "Hero_Chain_1", StrikeKind.Finisher => "Hero_Chain_2",
+                _ => "Hero_Chain_0"
+            };
+            return Art02.Get(row + "_" + frame);
+        }
+
+        private static Sprite Blade(StrikeKind strike, int frame)
+        {
+            int row = strike == StrikeKind.Dash ? 3 : strike == StrikeKind.Second || strike == StrikeKind.Rising ? 1 :
+                strike == StrikeKind.Finisher || strike == StrikeKind.Charged ? 2 : 0;
+            return Art02.Get($"Blade_FX_{row}_{frame}");
         }
 
         private void RenderEcho(EchoView echo, float alpha, float dt, float levelHeightPx)
@@ -494,6 +524,11 @@ namespace ChronoEcho.Presentation
             _echoRenderer.gameObject.SetActive(true);
             _echoRenderer.transform.position = center;
             _echoRenderer.transform.localScale = new Vector3(facing, 1f, 1f);
+            if (echo.SlashActive)
+            {
+                _echoRenderer.sprite = CombatPose(echo.Strike, Mathf.Min(5, _echoMotion.SlashFrame));
+                Fit(_echoRenderer, facing * 1.22f, 1.4f);
+            }
             float shimmer = 0.72f + Mathf.Sin(_visualTime * 18f) * 0.14f;
             _echoRenderer.color = new Color(0.82f, 0.42f, 1f, shimmer);
             _scan.transform.localPosition = new Vector3(0f, Mathf.Repeat(_visualTime * 1.8f, 1f) - 0.5f, 0f);
@@ -507,7 +542,7 @@ namespace ChronoEcho.Presentation
             _echoSlashRenderer.gameObject.SetActive(echo.SlashActive);
             if (echo.SlashActive)
             {
-                _echoSlashRenderer.sprite = Animations.Fx(0, _echoMotion.SlashFrame, _art.SlashArc);
+                _echoSlashRenderer.sprite = Blade(echo.Strike, Mathf.Min(5, _echoMotion.SlashFrame));
                 Vector2 dir = SimDirToUnity(echo.SlashDirX, echo.SlashDirY);
                 if (dir.sqrMagnitude < 0.0001f) dir = new Vector2(facing, 0f);
                 dir.Normalize();
@@ -548,6 +583,21 @@ namespace ChronoEcho.Presentation
                 sr.transform.position = center;
                 sr.transform.localScale = new Vector3(facing, 1f, 1f);
 
+                if (e.Id == "dojo-dummy")
+                {
+                    sr.sprite = Art02.Get("Training_Props_0_" + (e.HitFlash > 0 ? 3 : 0));
+                    Fit(sr, 1, 1.15f);
+                }
+                if (e.Id == "dojo-hammer" || e.Id == "dojo-drone")
+                {
+                    bool hammer = e.Id == "dojo-hammer";
+                    int frame = !e.Alive ? Mathf.Min(5,(int)(age * 24)) : e.Telegraph > 0 ? Mathf.Min(5,(int)(6*e.Telegraph)) : (int)(age*10)%6;
+                    string atlas = hammer ? "Hammer_Guard" : "Jammer_Drone";
+                    int row = e.Telegraph > 0 ? 2 : e.State == "recover" ? 3 : 0;
+                    if (e.Stunned || !e.Alive) { atlas = "Enemy_Reactions"; row = (hammer ? 0 : 2) + (e.Alive ? 0 : 1); }
+                    sr.sprite = Art02.Get($"{atlas}_{row}_{frame}");
+                    Fit(sr, facing * (hammer ? 1.6f : 1.1f), hammer ? 1.6f : 1.1f);
+                }
                 if (e.HitFlash > 0f) sr.color = ProceduralPixelArtFactory.CyanHighlight;
                 else if (e.Stunned) sr.color = ProceduralPixelArtFactory.AmberWarn;
                 else if (e.Telegraph > 0f) sr.color = Color.Lerp(Color.white, ProceduralPixelArtFactory.HostileVermilion, 0.55f);
@@ -892,11 +942,19 @@ namespace ChronoEcho.Presentation
             }
         }
 
+        private float _finishUntil;
         private void SpawnEffect(GameEventType type, Vector3 position, bool echoHit = false)
         {
             int row;
             switch (type)
             {
+                case GameEventType.PerfectDodge: row = 20; break;
+                case GameEventType.Pogo: row = 22; break;
+                case GameEventType.Cross: row = 23; break;
+                case GameEventType.ChargeReady: row = 24; break;
+                case GameEventType.HammerSlam: row = 25; break;
+                case GameEventType.PoiseBreak: row = 26; break;
+                case GameEventType.Execute: row = 27; _finishUntil = _visualTime + .3f; break;
                 case GameEventType.Dash: row = 2; break;
                 case GameEventType.EnemyDie: row = 4; break;
                 case GameEventType.ShieldBlock: row = 7; break;
@@ -937,7 +995,9 @@ namespace ChronoEcho.Presentation
             {
                 int col = Mathf.Clamp((int)(6f * (1f - slot.Life / slot.MaxLife)), 0, 5);
                 string atlas = slot.FxRow < 12 ? "Combat" : slot.FxRow < 16 ? "Echo" : "Boss";
-                slot.Renderer.sprite = Art02.Get($"{atlas}_VFX_{slot.FxRow % 4}_{col}");
+                slot.Renderer.sprite = slot.FxRow >= 20
+                    ? Art02.Get($"{(slot.FxRow < 24 ? "Time" : "Impact")}_FX_{slot.FxRow % 4}_{col}")
+                    : Art02.Get($"{atlas}_VFX_{slot.FxRow % 4}_{col}");
                 slot.Renderer.color = new Color(1, 1, 1, ReduceFlash ? 0.32f : 0.9f);
             }
             else slot.Renderer.sprite = Animations.Fx(slot.FxRow, frame, _art.Particle);

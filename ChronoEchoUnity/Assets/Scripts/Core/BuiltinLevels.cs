@@ -409,6 +409,20 @@ namespace ChronoEcho.Core
             return null;
         }
 
+        public static LevelData Training()
+        {
+            var level = CreateBlankEditableLevel();
+            level.Id = "dojo";
+            level.Name = "钟城训练场";
+            level.Enemies.Add(new EnemyDef { Id="dojo-dummy", Kind=EnemyKind.Turret, Tx=7, Ty=11 });
+            level.Enemies.Add(new EnemyDef { Id="dojo-hammer", Kind=EnemyKind.Stalker, Tx=14, Ty=11 });
+            level.Enemies.Add(new EnemyDef { Id="dojo-drone", Kind=EnemyKind.Turret, Tx=20, Ty=9 });
+            level.Hints.Add(new HintDef { Tx=5, Ty=11, Text="连按三次斩击 · 按住半秒松开重击" });
+            level.Hints.Add(new HintDef { Tx=14, Ty=11, Text="砸击前冲刺闪避 · 失衡时重击处决" });
+            level.Hints.Add(new HintDef { Tx=21, Ty=10, Text="跳斩干扰机 · 击败两名精英再进出口" });
+            return level;
+        }
+
         public static LevelData CreateBlankEditableLevel()
         {
             int width = Math.Max(28, GameConstants.MinLevelWidth);

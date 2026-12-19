@@ -119,6 +119,12 @@ namespace ChronoEcho.Core
         public float Telegraph;
         public bool ShieldActive;
         public bool Stunned;
+        public int Poise = 3;
+        public int LastStrikeTick = -100;
+        public bool LastEcho;
+        public bool Hammer => Id == "dojo-hammer";
+        public bool Drone => Id == "dojo-drone";
+        public bool Dummy => Id == "dojo-dummy";
         public bool Alive = true;
 
         public int HitFlashTicks;
@@ -172,6 +178,9 @@ namespace ChronoEcho.Core
                 _cooldownTicks = 24;
             }
 
+            if (Hammer) MaxHp = 9;
+            if (Drone) MaxHp = 4;
+            if (Dummy) MaxHp = 6;
             Hp = MaxHp;
             PrevX = X;
             PrevY = Y;
@@ -226,6 +235,14 @@ namespace ChronoEcho.Core
                 return;
             }
 
+            if (Stunned && Kind != EnemyKind.Shield)
+            {
+                if (--_stunTicks <= 0) { Stunned = false; State = EnemyState.Idle; _cooldownTicks = 45; Poise = 3; }
+                if (Hammer || Kind == EnemyKind.Stalker) { Vx *= 0.85f; ApplyGroundPhysics(ctx); }
+                return;
+            }
+            if (Dummy) return;
+            if (Hammer || Drone) { UpdateElite(ctx); return; }
             if (Kind == EnemyKind.Turret)
             {
                 UpdateTurret(ctx);
@@ -240,9 +257,45 @@ namespace ChronoEcho.Core
             }
         }
 
+        private void UpdateElite(EnemyUpdateContext ctx)
+        {
+            float x = X + W/2, y = Y + H/2;
+            float dx = ctx.PlayerRect.X + ctx.PlayerRect.W/2 - x;
+            float dy = ctx.PlayerRect.Y + ctx.PlayerRect.H/2 - y;
+            Facing = dx > 0 ? 1 : -1;
+            if (State != EnemyState.Charge)
+            {
+                if (_cooldownTicks > 0) { _cooldownTicks--; if (_cooldownTicks < 95) State = EnemyState.Idle; return; }
+                if (!ctx.PlayerAlive || Math.Abs(dx) > (Hammer ? 90 : 260)) return;
+                State = EnemyState.Charge;
+                _stateTicks = 0;
+                ctx.Events.Add(new GameEvent { Type = Hammer ? GameEventType.HammerWarn : GameEventType.JamLock, X=x, Y=y });
+            }
+            Telegraph = ++_stateTicks / (Hammer ? 78f : 60f);
+            if (Telegraph < 1) return;
+            State = EnemyState.Recover;
+            Telegraph = 0;
+            _cooldownTicks = 125;
+            ctx.Events.Add(new GameEvent { Type = Hammer ? GameEventType.HammerSlam : GameEventType.JamFire, X=x, Y=y });
+            if (Drone)
+            {
+                float length = Math.Max(1f, (float)Math.Sqrt(dx*dx + dy*dy));
+                ctx.SpawnBullet(x,y,dx*190/length,dy*190/length,BulletOwner.Enemy,5f);
+            }
+        }
+
+        public void BreakPoise()
+        {
+            Stunned = true;
+            State = EnemyState.Stunned;
+            Telegraph = 0;
+            _stunTicks = Math.Max(_stunTicks, 96);
+            Poise = 3;
+        }
+
         public void ApplyImpact(StrikeKind strike, float fromX)
         {
-            if (!Alive || Kind == EnemyKind.Turret || ShieldActive) return;
+            if (!Alive || Hammer || Kind == EnemyKind.Turret || ShieldActive) return;
             if (strike != StrikeKind.Finisher && strike != StrikeKind.Dash) return;
             Stunned = true;
             State = EnemyState.Stunned;
@@ -354,7 +407,7 @@ namespace ChronoEcho.Core
 
         public void HashInto(Fnv1aHasher h)
         {
-            h.String(Id)
+            h.String(Id).Int(Poise).Int(LastStrikeTick).Bool(LastEcho)
                 .String(KindToString(Kind))
                 .Float(X)
                 .Float(Y)
@@ -381,6 +434,7 @@ namespace ChronoEcho.Core
             return new EnemyView
             {
                 Id = Id,
+                Poise = Poise,
                 Kind = Kind,
                 X = X,
                 Y = Y,

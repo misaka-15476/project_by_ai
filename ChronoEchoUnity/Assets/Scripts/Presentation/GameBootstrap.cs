@@ -284,6 +284,7 @@ namespace ChronoEcho.Presentation
         {
             _heldMoveX = 0f;
             _heldMoveY = 0f;
+            _attackHeld = false;
             _heldJump = false;
             _pendingJump = false;
             _pendingDash = false;
@@ -413,6 +414,7 @@ namespace ChronoEcho.Presentation
                 SlashPressed = _pendingSlash,
                 EchoPressed = _pendingEcho,
                 RetryCheckpoint = _retry,
+                AttackHeld = _attackHeld,
                 AimX = aimX,
                 AimY = aimY,
             };
@@ -489,6 +491,7 @@ namespace ChronoEcho.Presentation
 
             if (mode == GameMode.Title)
             {
+                if (KeyDown(Key.T) || pad?.buttonNorth.wasPressedThisFrame == true) { StartTraining(); return; }
                 int digit = GetPressedStageDigit();
                 if (digit >= 1 && digit <= BuiltinLevels.BuiltinStages.Count)
                 {
@@ -542,6 +545,8 @@ namespace ChronoEcho.Presentation
             bool click = Mouse.current?.leftButton.wasPressedThisFrame == true && Mouse.current.position.ReadValue().y < Screen.height - 64;
 #endif
             bool Down(Key k) => KeyDown(k);
+            _attackHeld = Held(_keys[2]) || Held(Key.C) || pad?.buttonWest.isPressed == true ||
+                (Mouse.current?.leftButton.isPressed == true && Mouse.current.position.ReadValue().y < Screen.height - 64);
             var move = pad == null ? Vector2.zero : pad.leftStick.ReadValue() + pad.dpad.ReadValue();
             _heldMoveX = Mathf.Clamp(move.x + (Held(Key.D) || Held(Key.RightArrow) ? 1 : 0)
                 - (Held(Key.A) || Held(Key.LeftArrow) ? 1 : 0), -1, 1);
@@ -558,7 +563,7 @@ namespace ChronoEcho.Presentation
         private readonly Key[] _keys = { Key.Space, Key.LeftShift, Key.J, Key.E };
         private readonly string[] _actions = { "跳跃", "冲刺", "斩击", "残影" };
         private int _binding = -1;
-        private bool _retry;
+        private bool _retry, _attackHeld;
 
         private void RetryCheckpoint()
         {
@@ -674,6 +679,13 @@ namespace ChronoEcho.Presentation
                 _saveData.Muted = _audio.Muted;
                 SaveStore.SaveSaveData(_saveData, _storage);
             }
+        }
+
+        private void StartTraining()
+        {
+            _levelOrigin = "training";
+            _selectedChallenge = ChallengeModifier.Standard;
+            StartLevelInternal(BuiltinLevels.Training());
         }
 
         private void StartSelectedBuiltinStage()
@@ -899,6 +911,7 @@ namespace ChronoEcho.Presentation
             {
                 ToggleMute();
             }
+            if (GUILayout.Button("训练场 [T]", _buttonStyle, GUILayout.Width(120), GUILayout.Height(40))) StartTraining();
             if (GUILayout.Button("退出", _buttonStyle, GUILayout.Width(90), GUILayout.Height(40))) Application.Quit();
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
@@ -911,13 +924,20 @@ namespace ChronoEcho.Presentation
         }
 
         private int _strikeUntil;
-        private string _strikeLabel;
+        private string _strikeLabel, _strikeIcon;
 
         private void ShowFeedback(GameEvent ev)
         {
             if (ev.Type == GameEventType.Slash && !ev.FromEcho)
             {
-                _strikeLabel = _currentView.Player.Strike switch
+                _strikeIcon = ev.Strike switch
+                {
+                    StrikeKind.Second => "0_1", StrikeKind.Finisher => "0_2",
+                    StrikeKind.Rising => "0_3", StrikeKind.Plunge => "0_4",
+                    StrikeKind.Dash => "0_5", StrikeKind.Charged => "1_0",
+                    StrikeKind.Riposte => "1_2", _ => "0_0"
+                };
+                _strikeLabel = ev.Strike switch
                 {
                     StrikeKind.First => "一段 · 快斩",
                     StrikeKind.Second => "二段 · 逆斩",
@@ -926,9 +946,17 @@ namespace ChronoEcho.Presentation
                     StrikeKind.Plunge => "下劈",
                     StrikeKind.Rising => "上挑",
                     StrikeKind.Dash => "冲刺斩",
+                    StrikeKind.Charged => "蓄力重斩",
+                    StrikeKind.Riposte => "闪避反击",
                     _ => ""
                 };
                 _strikeUntil = _currentView.Tick + 48;
+            }
+            if (ev.Type == GameEventType.Execute || ev.Type == GameEventType.Cross || ev.Type == GameEventType.PerfectDodge)
+            {
+                _strikeIcon = ev.Type == GameEventType.Execute ? "1_4" : ev.Type == GameEventType.Cross ? "1_3" : "1_1";
+                _strikeLabel = ev.Type == GameEventType.Execute ? "处决" : ev.Type == GameEventType.Cross ? "残影夹击" : "精准闪避 · 按斩击反击";
+                _strikeUntil = _currentView.Tick + 54;
             }
             string cause = ev.Source switch
             {
@@ -941,6 +969,12 @@ namespace ChronoEcho.Presentation
             };
             string text = ev.Type switch
             {
+                GameEventType.PerfectDodge => "精准闪避 · 立即反击",
+                GameEventType.Cross => "残影夹击",
+                GameEventType.Execute => "处决",
+                GameEventType.PoiseBreak => "失衡 · 蓄力处决",
+                GameEventType.HammerWarn => "重锤蓄力 · 跳起或冲刺",
+                GameEventType.JamLock => "干扰锁定 · 拉开距离",
                 GameEventType.ShieldBlock => "正面被挡 · 反射炮弹或用残影夹击",
                 GameEventType.ShieldBreak => "护盾破碎 · 追击！",
                 GameEventType.BossPhase2 => "第二阶段 · 留意五发齐射",
@@ -1023,6 +1057,8 @@ namespace ChronoEcho.Presentation
             if (_hintsEnabled && _currentView.Tick >= _noticeUntil && _currentView.DeathCount >= 2 && p.Alive &&
                 _currentView.Level.Id == "stage-5" && p.X < 12 * GameConstants.TileSize)
                 tip = $"站定按 {_keys[3]}，稍等再按 {_keys[3]}，按 {_keys[0]} 落到残影头上";
+            if (p.JamTicks > 0) tip = $"时序干扰  {p.JamTicks/120f:F1}s";
+            if (p.ChargeTicks >= 18) tip = p.ChargeTicks >= 60 ? "已蓄满 · 松开重击" : $"蓄力 {p.ChargeTicks * 100 / 60}%";
             if (!string.IsNullOrEmpty(tip) && !_showXRay)
             {
                 GUI.DrawTexture(new Rect(width / 2 - 206, 62, 412, 38), Art02.Tex("UI_Panel_1_3"));
@@ -1035,7 +1071,10 @@ namespace ChronoEcho.Presentation
             {
                 DrawGateLabels(scale, width);
                 if (_currentView.Tick < _strikeUntil)
-                    GUI.Label(new Rect(18, 92, 238, 28), _strikeLabel, _headerStyle);
+                {
+                    GUI.DrawTexture(new Rect(18, 94, 24, 24), Art02.Get("Combat_UI_" + _strikeIcon).texture);
+                    GUI.Label(new Rect(48, 92, 238, 28), _strikeLabel, _headerStyle);
+                }
             }
             GUI.matrix = previous;
             if (pause)

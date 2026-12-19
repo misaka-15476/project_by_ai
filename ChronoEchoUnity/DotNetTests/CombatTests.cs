@@ -23,6 +23,59 @@ namespace ChronoEcho.Tests
             w.Step(frame);
         }
 
+        private static void Hold(GameWorld w, int ticks)
+        {
+            for (int i = 0; i < ticks; i++)
+            {
+                var f = InputFrame.CreateEmpty(w.Tick);
+                f.AttackHeld = true;
+                f.SlashPressed = i == 0;
+                w.Step(f);
+            }
+        }
+
+        [TestCase(59, false)]
+        [TestCase(60, true)]
+        public void ChargeThresholdAndStartup(int ticks, bool charged)
+        {
+            var w = Start();
+            Hold(w, ticks);
+            for (int i = 0; i < 8; i++) Step(w);
+            Assert.That(w.Player.Strike, Is.Not.EqualTo(StrikeKind.Charged));
+            Step(w);
+            Assert.That(w.Player.Strike == StrikeKind.Charged, Is.EqualTo(charged));
+        }
+
+        [Test]
+        public void DodgeGrantsOnlyOneCounter()
+        {
+            var w = Start();
+            var events = new System.Collections.Generic.List<GameEvent>();
+            Assert.That(w.Player.Dodge(events), Is.False);
+            Step(w, dash:true);
+            Assert.That(w.Player.Dodge(events), Is.True);
+            Assert.That(w.Player.Dodge(events), Is.False);
+            Step(w, slash:true);
+            Assert.That(w.Player.Strike, Is.EqualTo(StrikeKind.Riposte));
+            Assert.That(w.Player.CounterTicks, Is.Zero);
+        }
+
+        [Test]
+        public void DojoHeavyBreaksThenExecutes()
+        {
+            var w = new GameWorld(BuiltinLevels.Training());
+            var hammer = w.Enemies.Find(e => e.Hammer);
+            w.Player.X = hammer.X - 40;
+            for (int i=0;i<5;i++) Step(w);
+            Hold(w, 65);
+            for (int i=0;i<14;i++) Step(w);
+            Assert.That(hammer.Stunned && hammer.Alive, Is.True);
+            Hold(w, 65);
+            for (int i=0;i<14;i++) Step(w);
+            Assert.That(hammer.Alive, Is.False);
+            Assert.That(w.Enemies.Exists(e => e.Drone && e.Alive), Is.True);
+        }
+
         [Test]
         public void ChainFinishesThenRestarts()
         {

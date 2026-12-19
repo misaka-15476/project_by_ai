@@ -133,7 +133,7 @@ namespace ChronoEcho.Core
 
     public enum StrikeKind
     {
-        None, First, Second, Finisher, Air, Rising, Plunge, Dash
+        None, First, Second, Finisher, Air, Rising, Plunge, Dash, Charged, Riposte, Execute
     }
 
     [Serializable]
@@ -148,6 +148,7 @@ namespace ChronoEcho.Core
         public bool SlashPressed;
         public bool EchoPressed;
         public bool RetryCheckpoint;
+        public bool AttackHeld;
         public float AimX;
         public float AimY;
 
@@ -471,6 +472,7 @@ namespace ChronoEcho.Core
         public bool Dashing;
         public float DashDirX;
         public float DashDirY;
+        public int ChargeTicks, CounterTicks, JamTicks;
         public float SlashTimer;
         public StrikeKind Strike;
         public float SlashDirX;
@@ -512,6 +514,7 @@ namespace ChronoEcho.Core
 
     public class EnemyView
     {
+        public int Poise;
         public string Id = string.Empty;
         public EnemyKind Kind;
         public float X;
@@ -691,7 +694,8 @@ namespace ChronoEcho.Core
         PlayerDie = 20,
         StageClear = 21,
         Checkpoint = 22,
-        BulletFire = 23,
+        BulletFire = 23, ChargeStart, ChargeReady, PerfectDodge, PoiseBreak, Cross, Pogo,
+        HammerWarn, HammerSlam, JamLock, JamFire, Execute, DummyReset, TrainingClear,
     }
 
     public enum DamageSource { Unknown, Spike, Fall, Enemy, Boss, Projectile }
@@ -699,6 +703,7 @@ namespace ChronoEcho.Core
     public struct GameEvent
     {
         public DamageSource Source;
+        public StrikeKind Strike;
         public GameEventType Type;
         public float X;
         public float Y;
