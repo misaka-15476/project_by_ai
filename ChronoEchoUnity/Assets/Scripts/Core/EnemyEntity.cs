@@ -244,7 +244,7 @@ namespace ChronoEcho.Core
             int amount,
             List<GameEvent> events,
             float fromX,
-            bool isParriedBullet)
+            bool isParriedBullet, bool fromEcho = false)
         {
             if (!Alive || amount <= 0)
             {
@@ -313,6 +313,7 @@ namespace ChronoEcho.Core
             events.Add(new GameEvent
             {
                 Type = GameEventType.EnemyHit,
+                FromEcho = fromEcho,
                 X = cx,
                 Y = cy,
                 Id = Id,

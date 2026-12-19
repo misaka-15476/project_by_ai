@@ -66,6 +66,8 @@ namespace ChronoEcho.Presentation
         private readonly SpriteRenderer[] _parts = new SpriteRenderer[9];
         private SpriteRenderer _bossShieldRenderer;
         private LineRenderer _bossLanceLine;
+        private SpriteRenderer _charge;
+        public bool ReduceFlash { get; set; }
 
         // 6-node Verlet scarf chains (purely visual, never touches simulation state)
         private readonly Vector2[] _playerScarfPos = new Vector2[ScarfNodeCount];
@@ -188,7 +190,9 @@ namespace ChronoEcho.Presentation
             _bossShieldRenderer.color = ProceduralPixelArtFactory.HostileVermilion;
             _bossShieldRenderer.gameObject.SetActive(false);
             _bossLanceLine = CreateLineObject("BossLanceTelegraph", _vfxRoot, "VFX", 25, 0.08f, 0.03f, ProceduralPixelArtFactory.HostileVermilion, ProceduralPixelArtFactory.AmberWarn);
+            _charge = CreateSpriteObject("LanceCharge", _vfxRoot, "VFX", 24, Art02.Get("Boss_VFX_0_0"));
             _bossLanceLine.positionCount = 2;
+            _charge.gameObject.SetActive(false);
             _bossLanceLine.gameObject.SetActive(false);
 
             InitParticlePool(DefaultParticleCap);
@@ -219,7 +223,7 @@ namespace ChronoEcho.Presentation
             if (view == null || view.Level == null) return;
             EnsureInitialized();
 
-            float safeDt = Mathf.Clamp(dt, 0f, 0.05f);
+            float safeDt = view.Mode == GameMode.Paused ? 0f : Mathf.Clamp(dt, 0f, 0.05f);
             _visualTime += safeDt;
             float t = Mathf.Clamp01(alpha);
             float levelHeightPx = view.Level.Height * GameConstants.TileSize;
@@ -291,36 +295,43 @@ namespace ChronoEcho.Presentation
         {
             // Plates
             IReadOnlyList<PlateView> plates = view.Plates;
+            int used = 0;
             for (int i = 0; i < plates.Count; i++)
             {
-                PlateView p = plates[i];
-                SpriteRenderer sr = GetOrAddRenderer(_plateRenderers, i, "Plate", _propsRoot, "Props", 2);
-                sr.gameObject.SetActive(true);
-                float target = p.Pressed ? 2f : 0f;
-                if (_plateDepth.Count <= i) _plateDepth.Add(target);
-                _plateDepth[i] = Mathf.MoveTowards(_plateDepth[i], target, dt * 18f);
-                sr.sprite = Animations.Prop(0, Mathf.RoundToInt(_plateDepth[i]), p.Pressed ? _art.PlateOn : _art.PlateOff);
-                sr.transform.position = SimRectToUnityCenter(p.X, p.Y, p.W, p.H, levelHeightPx);
-                sr.transform.localScale = new Vector3(Mathf.Max(0.5f, p.W / GameConstants.TileSize), 1f, 1f);
+                var plate = plates[i];
+                int count = Mathf.Max(1, Mathf.RoundToInt(plate.W / GameConstants.TileSize));
+                float cell = plate.W / count;
+                float height = plate.Pressed ? 8 : 13;
+                for (int col = 0; col < count; col++)
+                {
+                    int piece = count == 1 ? 3 : col == 0 ? 0 : col == count - 1 ? 2 : 1;
+                    var sr = GetOrAddRenderer(_plateRenderers, used++, "Plate", _propsRoot, "Props", 2);
+                    sr.gameObject.SetActive(true);
+                    sr.sprite = Art02.Get($"Mechanism_{(plate.Pressed ? 1 : 0)}_{piece}");
+                    sr.transform.position = SimRectToUnityCenter(plate.X + col * cell, plate.Y + plate.H - height + 7, cell, height, levelHeightPx);
+                    Fit(sr, cell / GameConstants.TileSize, height / GameConstants.TileSize);
+                }
             }
-            HideTail(_plateRenderers, plates.Count);
+            HideTail(_plateRenderers, used);
 
-            // Gates
-            IReadOnlyList<GateView> gates = view.Gates;
-            for (int i = 0; i < gates.Count; i++)
+            int gateParts = 0;
+            foreach (var gate in view.Gates)
             {
-                GateView g = gates[i];
-                SpriteRenderer sr = GetOrAddRenderer(_gateRenderers, i, "Gate", _propsRoot, "Props", 3);
-                sr.gameObject.SetActive(true);
-                int frame = Mathf.RoundToInt(5f * Mathf.Clamp01(g.OpenAmount));
-                Sprite fallback = g.Open ? _art.GateOpen : _art.GateClosed;
-                sr.sprite = Animations.Prop(1, frame, fallback);
-                // The sliced gate already retracts inside its fixed frame.
-                float h = sr.sprite == fallback ? g.H * Mathf.Lerp(1f, 0.16f, g.OpenAmount) : g.H;
-                sr.transform.position = SimRectToUnityCenter(g.X, g.Y, g.W, h, levelHeightPx);
-                Fit(sr, g.W / GameConstants.TileSize, h / GameConstants.TileSize);
+                float length = (gate.H - 24) * (1 - gate.OpenAmount);
+                int segments = Mathf.CeilToInt(length / GameConstants.TileSize);
+                for (int k = 0; k <= segments + 1; k++)
+                {
+                    bool top = k == 0, bottom = k == segments + 1;
+                    float h = top || bottom ? 12 : length / segments;
+                    float y = gate.Y + (top ? 0 : bottom ? 12 + length : 12 + (k - 1) * h);
+                    var sr = GetOrAddRenderer(_gateRenderers, gateParts++, "Gate", _propsRoot, "Props", 3);
+                    sr.gameObject.SetActive(true);
+                    sr.sprite = Art02.Get(gate.Open && top ? "Mechanism_2_3" : top ? "Mechanism_2_0" : bottom ? "Mechanism_2_2" : "Mechanism_2_1");
+                    sr.transform.position = SimRectToUnityCenter(gate.X, y, gate.W, h, levelHeightPx);
+                    Fit(sr, gate.W / GameConstants.TileSize, h / GameConstants.TileSize);
+                }
             }
-            HideTail(_gateRenderers, gates.Count);
+            HideTail(_gateRenderers, gateParts);
 
             // Dash Crystals
             IReadOnlyList<CrystalView> crystals = view.Crystals;
@@ -345,10 +356,9 @@ namespace ChronoEcho.Presentation
                 CheckpointView cp = checkpoints[i];
                 SpriteRenderer sr = GetOrAddRenderer(_checkpointRenderers, i, "Checkpoint", _propsRoot, "Props", 2);
                 sr.gameObject.SetActive(true);
-                sr.sprite = Animations.Prop(2, cp.Activated ? (int)(_visualTime * 9f) % 6 : 0,
-                    cp.Activated ? _art.CheckpointOn : _art.CheckpointOff);
-                sr.transform.position = WorldToUnity(cp.X, cp.Y, levelHeightPx);
-                sr.transform.localScale = Vector3.one;
+                sr.sprite = Art02.Get(cp.Activated ? "Mechanism_3_1" : "Mechanism_3_0");
+                sr.transform.position = WorldToUnity(cp.X, cp.Y + 7, levelHeightPx);
+                Fit(sr, 0.8f, 1f);
             }
             HideTail(_checkpointRenderers, checkpoints.Count);
 
@@ -386,7 +396,7 @@ namespace ChronoEcho.Presentation
             _playerRenderer.transform.localScale = new Vector3(sx, sy, 1f);
 
             // Invuln blink & dash glow
-            bool blinkOff = p.InvulnTimer > 0f && (Mathf.FloorToInt(_visualTime * 24f) % 2 == 0);
+            bool blinkOff = !ReduceFlash && p.InvulnTimer > 0f && (Mathf.FloorToInt(_visualTime * 24f) % 2 == 0);
             if (p.Dashing)
             {
                 _playerRenderer.color = ProceduralPixelArtFactory.CyanHighlight;
@@ -611,7 +621,8 @@ namespace ChronoEcho.Presentation
                 _assembly.gameObject.SetActive(false);
                 _bossRenderer.gameObject.SetActive(false);
                 _bossShieldRenderer.gameObject.SetActive(false);
-                _bossLanceLine.gameObject.SetActive(false);
+                _charge.gameObject.SetActive(false);
+            _bossLanceLine.gameObject.SetActive(false);
                 return;
             }
 
@@ -646,6 +657,7 @@ namespace ChronoEcho.Presentation
 
             // Boss lance telegraph line
             bool showTelegraph = boss.State == "telegraph_lance" && boss.Telegraph > 0.01f;
+            _charge.gameObject.SetActive(showTelegraph && !ReduceFlash);
             _bossLanceLine.gameObject.SetActive(showTelegraph);
             if (showTelegraph)
             {
@@ -653,6 +665,10 @@ namespace ChronoEcho.Presentation
                 Vector3 dir = new Vector3(Mathf.Cos(boss.LanceAngle), -Mathf.Sin(boss.LanceAngle), 0f);
                 Vector3 start = center + dir * 0.8f;
                 Vector3 end = center + dir * 11.5f;
+                _charge.sprite = Art02.Get("Boss_VFX_0_" + Mathf.Clamp((int)(boss.Telegraph * 6), 0, 5));
+                _charge.transform.position = start + dir;
+                _charge.flipX = dir.x > 0;
+                Fit(_charge, 2, 1);
                 _bossLanceLine.SetPosition(0, start);
                 _bossLanceLine.SetPosition(1, end);
                 float pulseWidth = 0.05f + Mathf.Clamp01(boss.Telegraph) * 0.09f;
@@ -812,7 +828,9 @@ namespace ChronoEcho.Presentation
                 GameEvent ev = events[i];
                 Vector3 pos = WorldToUnity(ev.X, ev.Y, levelHeightPx);
 
-                SpawnEffect(ev.Type, pos);
+                if (ev.Type == GameEventType.EnemyHit && ev.FromEcho)
+                    SpawnEffect(GameEventType.EnemyHit, pos, true);
+                else SpawnEffect(ev.Type, pos);
                 switch (ev.Type)
                 {
                     case GameEventType.Jump:
@@ -874,21 +892,24 @@ namespace ChronoEcho.Presentation
             }
         }
 
-        private void SpawnEffect(GameEventType type, Vector3 position)
+        private void SpawnEffect(GameEventType type, Vector3 position, bool echoHit = false)
         {
             int row;
             switch (type)
             {
-                case GameEventType.Parry: row = 1; break;
                 case GameEventType.Dash: row = 2; break;
-                case GameEventType.EchoSpawn:
-                case GameEventType.EchoBounce: row = 3; break;
-                case GameEventType.BossDie:
-                case GameEventType.EnemyDie:
-                case GameEventType.ShieldBreak: row = 4; break;
-                case GameEventType.PlayerHit:
-                case GameEventType.EnemyHit: row = 5; break;
+                case GameEventType.EnemyDie: row = 4; break;
                 case GameEventType.ShieldBlock: row = 7; break;
+                case GameEventType.EnemyHit: row = echoHit ? 14 : 8; break;
+                case GameEventType.Parry: row = 9; break;
+                case GameEventType.ShieldBreak: row = 10; break;
+                case GameEventType.PlayerHit: row = 11; break;
+                case GameEventType.EchoSpawn: row = 12; break;
+                case GameEventType.EchoClear: row = 13; break;
+                case GameEventType.EchoBounce: row = 15; break;
+                case GameEventType.BossPhase2: row = 17; break;
+                case GameEventType.BossStagger: row = 18; break;
+                case GameEventType.BossDie: row = 19; break;
                 default: return;
             }
             for (int i = 0; i < _particles.Length; i++)
@@ -912,7 +933,14 @@ namespace ChronoEcho.Presentation
         {
             int frame = Mathf.Clamp((int)(8f * (1f - slot.Life / slot.MaxLife)), 0, 7);
             if (slot.FxRow == 7) frame = 4 + frame / 2;
-            slot.Renderer.sprite = Animations.Fx(slot.FxRow, frame, _art.Particle);
+            if (slot.FxRow >= 8)
+            {
+                int col = Mathf.Clamp((int)(6f * (1f - slot.Life / slot.MaxLife)), 0, 5);
+                string atlas = slot.FxRow < 12 ? "Combat" : slot.FxRow < 16 ? "Echo" : "Boss";
+                slot.Renderer.sprite = Art02.Get($"{atlas}_VFX_{slot.FxRow % 4}_{col}");
+                slot.Renderer.color = new Color(1, 1, 1, ReduceFlash ? 0.32f : 0.9f);
+            }
+            else slot.Renderer.sprite = Animations.Fx(slot.FxRow, frame, _art.Particle);
             Fit(slot.Renderer, slot.Size, slot.Size);
         }
 
@@ -933,6 +961,7 @@ namespace ChronoEcho.Presentation
 
         private void SpawnBurst(Vector3 pos, int count, float minSpeed, float maxSpeed, float life, float size, float gravity, Color color)
         {
+            if (ReduceFlash) count /= 4;
             int spawned = 0;
             for (int i = 0; i < _particles.Length && spawned < count; i++)
             {

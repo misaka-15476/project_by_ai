@@ -2,8 +2,9 @@ using System;
 using System.Collections.Generic;
 using ChronoEcho.Core;
 using UnityEngine;
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
+#if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
+using Key = UnityEngine.InputSystem.Key;
 #endif
 
 namespace ChronoEcho.Presentation
@@ -104,6 +105,13 @@ namespace ChronoEcho.Presentation
             _audio.EnsureInitialized();
             _audio.Muted = _saveData.Muted;
             _audio.Volume = _saveData.Volume;
+            _audio.MusicLevel = PlayerPrefs.GetFloat("CE.Music", 0.46f);
+            for (int i = 0; i < _keys.Length; i++)
+            {
+                int saved = PlayerPrefs.GetInt("CE.Key" + i, (int)_keys[i]);
+                if (Enum.IsDefined(typeof(Key), (Key)saved) && saved > 0) _keys[i] = (Key)saved;
+            }
+            _presenter.ReduceFlash = PlayerPrefs.GetInt("CE.Flash", 0) == 1;
             _hintsEnabled = PlayerPrefs.GetInt(HintKey, 1) != 0;
             _cameraRig.ShakeEnabled = PlayerPrefs.GetInt(ShakeKey, 1) != 0;
 
@@ -193,6 +201,7 @@ namespace ChronoEcho.Presentation
         private void StartLevelInternal(LevelData level)
         {
             FlushInputs();
+            _binding = -1;
             _clearHandled = false;
             _noticeUntil = 0;
             _previousBest = 0;
@@ -212,6 +221,7 @@ namespace ChronoEcho.Presentation
         {
             if (_engine == null) return;
             FlushInputs();
+            _binding = -1;
             _clearHandled = false;
             _noticeUntil = 0;
             _previousBest = 0;
@@ -228,6 +238,7 @@ namespace ChronoEcho.Presentation
         {
             if (_engine == null) return;
             FlushInputs();
+            _binding = -1;
             _clearHandled = false;
             _noticeUntil = 0;
             _previousBest = 0;
@@ -277,6 +288,7 @@ namespace ChronoEcho.Presentation
             _pendingJump = false;
             _pendingDash = false;
             _pendingSlash = false;
+            _retry = false;
             _pendingEcho = false;
         }
 
@@ -400,6 +412,7 @@ namespace ChronoEcho.Presentation
                 DashPressed = _pendingDash,
                 SlashPressed = _pendingSlash,
                 EchoPressed = _pendingEcho,
+                RetryCheckpoint = _retry,
                 AimX = aimX,
                 AimY = aimY,
             };
@@ -408,12 +421,36 @@ namespace ChronoEcho.Presentation
             _pendingJump = false;
             _pendingDash = false;
             _pendingSlash = false;
+            _retry = false;
             _pendingEcho = false;
             return frame;
         }
 
         private void PollHotkeys()
         {
+            if (_binding >= 0) { CaptureBinding(); return; }
+            if (_currentView.Mode == GameMode.Paused && KeyDown(Key.Backspace))
+            { RetryCheckpoint(); return; }
+            var pad = Gamepad.current;
+            if (_currentView.Mode == GameMode.Title && pad != null)
+            {
+                int n = BuiltinLevels.BuiltinStages.Count;
+                int step = pad.dpad.left.wasPressedThisFrame ? -1 : pad.dpad.right.wasPressedThisFrame ? 1 : 0;
+                if (n > 0) _selectedStageIndex = (_selectedStageIndex + n + step) % n;
+                if (pad.rightShoulder.wasPressedThisFrame)
+                    _selectedChallenge = (ChallengeModifier)(((int)_selectedChallenge + 1) % 3);
+            }
+            if (_currentView.Mode == GameMode.Paused && pad?.buttonWest.wasPressedThisFrame == true)
+            { RetryCheckpoint(); return; }
+            if ((_currentView.Mode == GameMode.Paused || _currentView.Cleared) && pad?.buttonEast.wasPressedThisFrame == true)
+            { ReturnToTitle(); return; }
+            if (_currentView.Cleared && (WasConfirmPressed() || pad?.buttonSouth.wasPressedThisFrame == true))
+            {
+                if (_levelOrigin == "builtin" && _selectedStageIndex + 1 < BuiltinLevels.BuiltinStages.Count)
+                { _selectedStageIndex++; StartSelectedBuiltinStage(); }
+                else ReturnToTitle();
+                return;
+            }
             if (WasF2Pressed())
             {
                 ShowXRay = !ShowXRay;
@@ -434,7 +471,7 @@ namespace ChronoEcho.Presentation
                 }
             }
 
-            if (WasPausePressed())
+            if (WasPausePressed() || pad?.startButton.wasPressedThisFrame == true)
             {
                 if (mode == GameMode.Playing)
                 {
@@ -457,11 +494,33 @@ namespace ChronoEcho.Presentation
                 {
                     _selectedStageIndex = digit - 1;
                 }
-                if (WasConfirmPressed())
+                if (WasConfirmPressed() || pad?.buttonSouth.wasPressedThisFrame == true)
                 {
                     StartSelectedBuiltinStage();
                 }
             }
+        }
+
+        // Windows builds use Both. Keep the original keyboard backend alongside Gamepad.current.
+#if ENABLE_LEGACY_INPUT_MANAGER
+        private static readonly Dictionary<Key, KeyCode> LegacyKeys = new Dictionary<Key, KeyCode>();
+        private static KeyCode LegacyKey(Key key)
+        {
+            if (!LegacyKeys.TryGetValue(key, out KeyCode code))
+            {
+                Enum.TryParse(key.ToString(), true, out code);
+                LegacyKeys[key] = code;
+            }
+            return code;
+        }
+#endif
+        private static bool KeyDown(Key key)
+        {
+#if ENABLE_LEGACY_INPUT_MANAGER
+            return Input.GetKeyDown(LegacyKey(key));
+#else
+            return Keyboard.current != null && Keyboard.current[key].wasPressedThisFrame;
+#endif
         }
 
         private void PollGameplayInputs()
@@ -474,58 +533,63 @@ namespace ChronoEcho.Presentation
                 return;
             }
 
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-            Keyboard kb = Keyboard.current;
-            if (kb == null)
-            {
-                _heldMoveX = 0f;
-                _heldMoveY = 0f;
-                _heldJump = false;
-                return;
-            }
-
-            float mx = 0f;
-            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) mx -= 1f;
-            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) mx += 1f;
-
-            float my = 0f;
-            if (kb.wKey.isPressed || kb.upArrowKey.isPressed) my -= 1f;
-            if (kb.sKey.isPressed || kb.downArrowKey.isPressed) my += 1f;
-
-            _heldMoveX = mx;
-            _heldMoveY = my;
-            _heldJump = kb.spaceKey.isPressed || kb.zKey.isPressed || kb.kKey.isPressed;
-
-            if (kb.spaceKey.wasPressedThisFrame || kb.zKey.wasPressedThisFrame || kb.kKey.wasPressedThisFrame)
-                _pendingJump = true;
-            if (kb.leftShiftKey.wasPressedThisFrame || kb.rightShiftKey.wasPressedThisFrame || kb.lKey.wasPressedThisFrame || kb.xKey.wasPressedThisFrame)
-                _pendingDash = true;
-            if (kb.jKey.wasPressedThisFrame || kb.cKey.wasPressedThisFrame || (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame))
-                _pendingSlash = true;
-            if (kb.eKey.wasPressedThisFrame || kb.uKey.wasPressedThisFrame || kb.qKey.wasPressedThisFrame)
-                _pendingEcho = true;
+            var pad = Gamepad.current;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            bool Held(Key k) => Input.GetKey(LegacyKey(k));
+            bool click = Input.GetMouseButtonDown(0) && Input.mousePosition.y < Screen.height - 64;
 #else
-            float mx = 0f;
-            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) mx -= 1f;
-            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) mx += 1f;
-
-            float my = 0f;
-            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) my -= 1f;
-            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) my += 1f;
-
-            _heldMoveX = mx;
-            _heldMoveY = my;
-            _heldJump = Input.GetKey(KeyCode.Space) || Input.GetKey(KeyCode.Z) || Input.GetKey(KeyCode.K);
-
-            if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.K))
-                _pendingJump = true;
-            if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift) || Input.GetKeyDown(KeyCode.L) || Input.GetKeyDown(KeyCode.X))
-                _pendingDash = true;
-            if (Input.GetKeyDown(KeyCode.J) || Input.GetKeyDown(KeyCode.C) || Input.GetMouseButtonDown(0))
-                _pendingSlash = true;
-            if (Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.U) || Input.GetKeyDown(KeyCode.Q))
-                _pendingEcho = true;
+            bool Held(Key k) => Keyboard.current != null && Keyboard.current[k].isPressed;
+            bool click = Mouse.current?.leftButton.wasPressedThisFrame == true && Mouse.current.position.ReadValue().y < Screen.height - 64;
 #endif
+            bool Down(Key k) => KeyDown(k);
+            var move = pad == null ? Vector2.zero : pad.leftStick.ReadValue() + pad.dpad.ReadValue();
+            _heldMoveX = Mathf.Clamp(move.x + (Held(Key.D) || Held(Key.RightArrow) ? 1 : 0)
+                - (Held(Key.A) || Held(Key.LeftArrow) ? 1 : 0), -1, 1);
+            _heldMoveY = Mathf.Clamp(-move.y + (Held(Key.S) || Held(Key.DownArrow) ? 1 : 0)
+                - (Held(Key.W) || Held(Key.UpArrow) ? 1 : 0), -1, 1);
+            _heldJump = Held(_keys[0]) || Held(Key.Z) || Held(Key.K) || pad?.buttonSouth.isPressed == true;
+            _pendingJump |= Down(_keys[0]) || Down(Key.Z) || Down(Key.K) || pad?.buttonSouth.wasPressedThisFrame == true;
+            _pendingDash |= Down(_keys[1]) || Down(Key.RightShift) || Down(Key.L) || Down(Key.X) || pad?.buttonEast.wasPressedThisFrame == true;
+            _pendingSlash |= Down(_keys[2]) || Down(Key.C) || pad?.buttonWest.wasPressedThisFrame == true ||
+                click;
+            _pendingEcho |= Down(_keys[3]) || Down(Key.U) || Down(Key.Q) || pad?.buttonNorth.wasPressedThisFrame == true;
+        }
+
+        private readonly Key[] _keys = { Key.Space, Key.LeftShift, Key.J, Key.E };
+        private readonly string[] _actions = { "跳跃", "冲刺", "斩击", "残影" };
+        private int _binding = -1;
+        private bool _retry;
+
+        private void RetryCheckpoint()
+        {
+            FlushInputs();
+            _retry = true;
+            _engine.SetMode(GameMode.Playing);
+            _currentView = _engine.GetWorldView();
+            _presenter.ResetVisuals();
+            _audio.StopVoices();
+        }
+
+        private void CaptureBinding()
+        {
+            var kb = Keyboard.current;
+            if (kb == null || KeyDown(Key.Escape)) { _binding = -1; return; }
+            foreach (var key in kb.allKeys)
+            {
+                var k = key.keyCode;
+                if (k == Key.Space || k == Key.LeftShift ||
+                    ((int)k >= (int)Key.A && (int)k <= (int)Key.Z && !"WASDZKLXCUQMRP".Contains(k.ToString())))
+                {
+                    if (!KeyDown(k)) continue;
+                    if (Array.IndexOf(_keys, k) < 0)
+                    {
+                        _keys[_binding] = k;
+                        PlayerPrefs.SetInt("CE.Key" + _binding, (int)k);
+                    }
+                    _binding = -1;
+                    return;
+                }
+            }
         }
 
         private static bool WasF2Pressed()
@@ -684,6 +748,12 @@ namespace ChronoEcho.Presentation
                 normal = { background = _texBgCard, textColor = ProceduralPixelArtFactory.BoneWhite },
                 hover = { background = _texBgPanel, textColor = ProceduralPixelArtFactory.CyanHighlight },
             };
+            _buttonStyle.normal.background = Art02.Tex("UI_Panel_0_0");
+            _buttonStyle.hover.background = Art02.Tex("UI_Panel_0_1");
+            _buttonStyle.active.background = Art02.Tex("UI_Panel_0_2");
+            _buttonStyle.border = new RectOffset(0,0,0,0);
+            _buttonStyle.normal.textColor = Color.white;
+            _buttonStyle.hover.textColor = Color.white;
             _accentButtonStyle = new GUIStyle(GUI.skin.button)
             {
                 fontSize = 14,
@@ -723,7 +793,11 @@ namespace ChronoEcho.Presentation
 
                 if (mode == GameMode.Paused)
                 {
+                    var oldMatrix = GUI.matrix;
+                    float factor = Mathf.Min(1.6f, Screen.width / 480f, Screen.height / 530f);
+                    GUIUtility.ScaleAroundPivot(new Vector2(factor, factor), new Vector2(Screen.width, Screen.height) * 0.5f);
                     DrawPauseOverlay();
+                    GUI.matrix = oldMatrix;
                 }
                 else if (mode == GameMode.Victory || _currentView.Cleared)
                 {
@@ -825,11 +899,12 @@ namespace ChronoEcho.Presentation
             {
                 ToggleMute();
             }
+            if (GUILayout.Button("退出", _buttonStyle, GUILayout.Width(90), GUILayout.Height(40))) Application.Quit();
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
 
             GUILayout.FlexibleSpace();
-            GUILayout.Label("操控: A/D 移动  |  Space/Z/K 跳跃  |  Shift/L/X 冲刺  |  J/C/左键 斩击与弹反  |  E/U 残影录制与释放  |  R 重开  |  F2 透视", _subtitleStyle);
+            GUILayout.Label($"A/D 移动   ·   {_keys[0]} 跳跃   ·   {_keys[1]} 冲刺   ·   {_keys[2]} 斩击与弹反   ·   {_keys[3]} 残影   ·   Esc 设置   ·   R 重开   ·   F2 透视", _subtitleStyle);
 
             GUILayout.EndArea();
             GUI.matrix = previous;
@@ -881,7 +956,8 @@ namespace ChronoEcho.Presentation
                 best = distance;
                 text = hint.Text;
             }
-            return text;
+            return text?.Replace("Space", _keys[0].ToString()).Replace("Shift ", _keys[1] + " ")
+                .Replace("J ", _keys[2] + " ").Replace("E ", _keys[3] + " ");
         }
 
         private void DrawTopHudBar()
@@ -896,14 +972,19 @@ namespace ChronoEcho.Presentation
             float width = Screen.width / scale;
             GUI.DrawTexture(new Rect(0, 0, width, 48), _texBgDark);
             GUI.Label(new Rect(16, 10, 180, 28), _currentView.Level.Name, _headerStyle);
+            GUI.DrawTexture(new Rect(170, 7, 28, 32), Art02.Tex("HUD_0_0"), ScaleMode.ScaleToFit);
+            GUI.DrawTexture(new Rect(284, 9, 26, 28), Art02.Tex("HUD_1_0"), ScaleMode.ScaleToFit);
+            string icon = e.Active ? (e.PlaybackRemainingTicks > 0 ? "Echo_UI_0_2" : "Echo_UI_1_0") :
+                p.EchoState == EchoState.Recording ? "Echo_UI_0_0" : "Echo_UI_1_2";
+            GUI.DrawTexture(new Rect(395, 7, 30, 32), Art02.Tex(icon), ScaleMode.ScaleToFit);
             GUI.Label(new Rect(204, 10, 110, 28), $"生命  {p.Hp} / {p.MaxHp}", _labelStyle);
             GUI.Label(new Rect(315, 10, 100, 28), p.DashReady ? "冲刺就绪" : "冲刺恢复中", _labelStyle);
 
-            string echo = "E  录制残影";
+            string echo = _keys[3] + "  录制残影";
             float ratio = 0f;
             if (p.EchoState == EchoState.Recording)
             {
-                echo = $"录制 {p.EchoRecordTicks * GameConstants.FixedDtF:F1}s  ·  E 释放";
+                echo = $"录制 {p.EchoRecordTicks * GameConstants.FixedDtF:F1}s  ·  {_keys[3]} 释放";
                 ratio = p.EchoRecordTicks / (float)Math.Max(1, p.EchoMaxTicks);
             }
             else if (e.Active)
@@ -914,17 +995,21 @@ namespace ChronoEcho.Presentation
                 ratio = 1f - e.Progress;
             }
             GUI.Label(new Rect(430, 4, 224, 26), echo, _headerStyle);
-            GUI.DrawTexture(new Rect(432, 32, 178, 5), _texBarTrack);
-            if (ratio > 0) GUI.DrawTexture(new Rect(432, 32, 178 * Mathf.Clamp01(ratio), 5), _texViolet);
+            GUI.DrawTexture(new Rect(432, 32, 178, 7), Art02.Tex("HUD_2_1"));
+            if (ratio > 0) GUI.DrawTexture(new Rect(432, 32, 178 * Mathf.Clamp01(ratio), 7), Art02.Tex("HUD_2_2"));
             GUI.Label(new Rect(654, 10, 110, 28), $"{_currentView.ElapsedSec:F2} 秒", _labelStyle);
             GUI.Label(new Rect(758, 10, 142, 28), $"弹反 {_currentView.ParryCount}   死亡 {_currentView.DeathCount}", _labelStyle);
             bool pause = GUI.Button(new Rect(width - 206, 9, 110, 30), "暂停 / 设置  Esc", _buttonStyle);
             bool retry = GUI.Button(new Rect(width - 88, 9, 74, 30), "重开 R", _buttonStyle);
             string tip = _currentView.Tick < _noticeUntil ? _notice : NearbyHint(p);
+            if (_hintsEnabled && _currentView.Tick >= _noticeUntil && _currentView.DeathCount >= 2 && p.Alive &&
+                _currentView.Level.Id == "stage-5" && p.X < 12 * GameConstants.TileSize)
+                tip = $"站定按 {_keys[3]}，稍等再按 {_keys[3]}，按 {_keys[0]} 落到残影头上";
             if (!string.IsNullOrEmpty(tip) && !_showXRay)
             {
-                GUI.DrawTexture(new Rect(width / 2 - 206, 62, 412, 38), _texBgPanel);
-                GUI.Label(new Rect(width / 2 - 190, 68, 380, 28), tip, _headerStyle);
+                GUI.DrawTexture(new Rect(width / 2 - 206, 62, 412, 38), Art02.Tex("UI_Panel_1_3"));
+                GUI.DrawTexture(new Rect(width / 2 - 191, 69, 24, 24), Art02.Tex("Tutorial_2_0"), ScaleMode.ScaleToFit);
+                GUI.Label(new Rect(width / 2 - 159, 68, 350, 28), tip, _headerStyle);
             }
             if (_currentView.StyleCombo > 0)
                 GUI.Label(new Rect(18, 62, 274, 32), $"连击  {_currentView.DynamicStyleRank}  ×{_currentView.StyleCombo}   {_currentView.StylePoints} 分", _headerStyle);
@@ -980,7 +1065,7 @@ namespace ChronoEcho.Presentation
 
             string status = boss.State switch
             {
-                "telegraph_lance" => "长枪蓄力 · 突刺时按 J",
+                "telegraph_lance" => "长枪蓄力 · 突刺时按 " + _keys[2],
                 "lance_lunge" => "突刺！",
                 "telegraph_volley" => "齐射蓄力 · 迎弹斩击",
                 "volley_fire" => "齐射",
@@ -992,21 +1077,57 @@ namespace ChronoEcho.Presentation
             GUI.Label(new Rect(box.x + 12f, box.y + 6f, box.width - 24f, 20f), title, _headerStyle);
 
             Rect track = new Rect(box.x + 12f, box.y + 30f, box.width - 24f, 16f);
+            GUI.DrawTexture(new Rect(box.x - 50, box.y, 48, 56), Art02.Tex("HUD_3_0"), ScaleMode.ScaleToFit);
             GUI.DrawTexture(track, _texBarTrack);
             float fill = boss.MaxHp > 0 ? Mathf.Clamp01(boss.Hp / (float)boss.MaxHp) : 0f;
-            Texture2D fillTex = boss.StaggerTimer > 0f ? _texAmber : _texCrimson;
+            Texture2D fillTex = boss.StaggerTimer > 0f ? _texAmber : Art02.Tex("HUD_3_2");
             GUI.DrawTexture(new Rect(track.x, track.y, track.width * fill, track.height), fillTex);
+        }
+
+        // Keep corners fixed in screen units, independent of the source JPEG dimensions.
+        private static void DrawFrame(Rect box, string id)
+        {
+            var texture = Art02.Tex(id);
+            const float edge = 18f;
+            for (int y = 0; y < 3; y++)
+            for (int x = 0; x < 3; x++)
+            {
+                float px = x == 0 ? box.x : x == 1 ? box.x + edge : box.xMax - edge;
+                float py = y == 0 ? box.y : y == 1 ? box.y + edge : box.yMax - edge;
+                var dst = new Rect(px, py, x == 1 ? box.width - edge * 2 : edge, y == 1 ? box.height - edge * 2 : edge);
+                var uv = new Rect(x == 0 ? 0 : x == 1 ? .22f : .78f, y == 0 ? .78f : y == 1 ? .22f : 0,
+                    x == 1 ? .56f : .22f, y == 1 ? .56f : .22f);
+                GUI.DrawTextureWithTexCoords(dst, texture, uv);
+            }
         }
 
         private void DrawPauseOverlay()
         {
-            Rect box = new Rect((Screen.width - 400f) * 0.5f, (Screen.height - 370f) * 0.5f, 400f, 370f);
-            GUI.DrawTexture(box, _texBgDark);
+            Rect box = new Rect((Screen.width - 456f) * 0.5f, (Screen.height - 514f) * 0.5f, 456f, 514f);
+            DrawFrame(box, "UI_Panel_1_1");
             GUILayout.BeginArea(new Rect(box.x + 20f, box.y + 18f, box.width - 40f, box.height - 36f));
 
             GUILayout.Label("时序暂停   /   设置", _headerStyle);
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < 4; i++)
+                if (GUILayout.Button(_binding == i ? "按新键" : _actions[i] + " " + _keys[i], _buttonStyle, GUILayout.Height(27))) _binding = i;
+            GUILayout.EndHorizontal();
+            GUILayout.Label("点击改键 · Esc 取消   /   手柄 A 跳 B 冲 X 斩 Y 残影", _monoStyle);
+            if (GUILayout.Button(_presenter.ReduceFlash ? "减少闪光   开" : "减少闪光   关", _buttonStyle, GUILayout.Height(28)))
+            {
+                _presenter.ReduceFlash = !_presenter.ReduceFlash;
+                PlayerPrefs.SetInt("CE.Flash", _presenter.ReduceFlash ? 1 : 0);
+            }
+            if (GUILayout.Button("回检查点  [Backspace]  ·  计一次死亡", _buttonStyle, GUILayout.Height(28))) RetryCheckpoint();
             GUILayout.Space(12f);
-            GUILayout.Label($"音量   {Mathf.RoundToInt(_audio.Volume * 100)}%", _labelStyle);
+            GUILayout.Label($"音乐   {Mathf.RoundToInt(_audio.MusicLevel * 100)}%", _labelStyle);
+            float music = GUILayout.HorizontalSlider(_audio.MusicLevel, 0f, 1f);
+            if (!Mathf.Approximately(music, _audio.MusicLevel))
+            {
+                _audio.MusicLevel = music;
+                PlayerPrefs.SetFloat("CE.Music", music);
+            }
+            GUILayout.Label($"总音量   {Mathf.RoundToInt(_audio.Volume * 100)}%", _labelStyle);
             float volume = GUILayout.HorizontalSlider(_audio.Volume, 0f, 1f);
             if (!Mathf.Approximately(volume, _audio.Volume))
             {
@@ -1050,7 +1171,7 @@ namespace ChronoEcho.Presentation
         private void DrawVictoryOverlay()
         {
             Rect box = new Rect((Screen.width - 420f) * 0.5f, (Screen.height - 310f) * 0.5f, 420f, 310f);
-            GUI.DrawTexture(box, _texBgDark);
+            DrawFrame(box, "UI_Panel_1_2");
             GUILayout.BeginArea(new Rect(box.x + 22f, box.y + 18f, box.width - 44f, box.height - 36f));
 
             GUILayout.Label("STAGE CLEAR // 时序同步完成", _headerStyle);

@@ -99,6 +99,10 @@ namespace ChronoEcho.Presentation
             if (_respawn != null && !_muted) _voices[0].PlayOneShot(_respawn);
         }
 
+        private float _fade;
+        private float _combatUntil;
+        public float MusicLevel { get; set; } = 0.46f;
+
         public void UpdateMusic(WorldView view)
         {
             if (view.Mode == GameMode.Paused)
@@ -106,20 +110,26 @@ namespace ChronoEcho.Presentation
                 if (_music.isPlaying) _music.Pause();
                 return;
             }
+            if (view.Mode == GameMode.Title || view.Tick < 3) _combatUntil = 0;
+            foreach (var enemy in view.Enemies)
+            {
+                if (enemy.Alive && Mathf.Abs(enemy.X - view.Player.X) < 230 &&
+                    Mathf.Abs(enemy.Y - view.Player.Y) < 120) _combatUntil = view.ElapsedSec + 4;
+            }
             string name = view.Mode == GameMode.Title ? "Echoes_of_Tomorrow"
                 : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Protocol_Collapse" : "ARCHON_0")
-                : view.StyleCombo > 0 ? "Temporal_Rush" : "Broken_Clockwork";
-            if (name == _trackName)
-            {
-                if (_music.clip != null && !_music.isPlaying) _music.UnPause();
-                return;
-            }
+                : _combatUntil > view.ElapsedSec ? "Temporal_Rush" : "Broken_Clockwork";
+            if (_music.clip != null && !_music.isPlaying) _music.UnPause();
+            _fade = Mathf.MoveTowards(_fade, name == _trackName ? 1f : 0f, Time.unscaledDeltaTime * 4f);
+            _music.volume = _muted ? 0f : _volume * MusicLevel * _fade;
+            if (_fade > 0 || name == _trackName) return;
             _trackName = name;
             if (!_tracks.TryGetValue(name, out var clip))
                 _tracks[name] = clip = Resources.Load<AudioClip>("Audio/BGM/" + name);
             _music.Stop();
             _music.clip = clip;
             if (clip != null) _music.Play();
+            else Debug.LogError("Missing BGM " + name);
         }
 
         public void PlayEvent(GameEvent ev)
@@ -185,7 +195,7 @@ namespace ChronoEcho.Presentation
         private void ApplyMixerState()
         {
             float v = _muted ? 0f : _volume;
-            if (_music != null) _music.volume = v * 0.5f;
+            if (_music != null) _music.volume = v * MusicLevel * _fade;
             for (int i = 0; i < _voices.Count; i++)
             {
                 if (_voices[i] != null)

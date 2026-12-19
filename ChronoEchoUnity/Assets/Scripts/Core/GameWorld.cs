@@ -337,6 +337,17 @@ namespace ChronoEcho.Core
             Tick++;
             ElapsedSec = (float)(Tick * GameConstants.FixedDt);
 
+            // A manual retry costs one death and never rewinds the stage timer.
+            if (input.RetryCheckpoint && Player.Alive)
+            {
+                DeathCount++;
+                StyleCombo = StyleDecayTicks = 0;
+                RespawnAtCheckpoint();
+                events.Add(new GameEvent { Type = GameEventType.Checkpoint, X = Player.X, Y = Player.Y });
+                SyncPrevPositions();
+                return events;
+            }
+
             // Hitstop freeze frame (deterministic tick countdown)
             if (HitstopTicks > 0)
             {
@@ -1329,7 +1340,7 @@ namespace ChronoEcho.Core
                 }
                 MarkSlashHit(owner, eventId, key);
 
-                EnemyDamageResult res = enemy.Damage(1, events, attackerX, false);
+                EnemyDamageResult res = enemy.Damage(1, events, attackerX, false, owner == BulletOwner.Echo);
                 if (res.Blocked && owner == BulletOwner.Player && res.KnockbackDir != 0)
                 {
                     Player.Vx = res.KnockbackDir * 190f;

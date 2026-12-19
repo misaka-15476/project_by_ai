@@ -103,7 +103,7 @@ namespace ChronoEcho.Editor
         {
             BuildPlayableMainScene();
 
-            string exePath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", DefaultWindowsBuildExe));
+            string exePath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", System.Environment.GetEnvironmentVariable("CHRONO_BUILD_PATH") ?? DefaultWindowsBuildExe));
             string outDir = Path.GetDirectoryName(exePath);
             if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir))
             {

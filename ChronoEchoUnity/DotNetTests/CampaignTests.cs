@@ -47,6 +47,30 @@ namespace ChronoEcho.Tests
         }
 
         [Test]
+        public void CheckpointRetryPreservesTimeAndClearsTransientState()
+        {
+            var world = new GameWorld(BuiltinLevels.BuiltinStages[0]);
+            for (int i = 0; i < 30; i++)
+            {
+                var f = InputFrame.CreateEmpty(i);
+                f.MoveX = 1;
+                f.EchoPressed = i == 1 || i == 20;
+                world.Step(f);
+            }
+            Assert.That(world.Echo.ToView().Active, Is.True);
+            var retry = InputFrame.CreateEmpty(world.Tick);
+            retry.RetryCheckpoint = true;
+            var recorder = new ReplayRecorder();
+            recorder.Record(retry);
+            Assert.That(recorder.GetInputs()[0].RetryCheckpoint, Is.True);
+            world.Step(retry);
+            Assert.That(world.Tick, Is.EqualTo(31));
+            Assert.That(world.DeathCount, Is.EqualTo(1));
+            Assert.That(world.Echo.ToView().Active, Is.False);
+            Assert.That(world.Player.Hp, Is.EqualTo(3));
+        }
+
+        [Test]
         public void LanceCounterOnlyUsesFirstSevenTicks()
         {
             var world = new GameWorld(BuiltinLevels.BuiltinStages[0]);

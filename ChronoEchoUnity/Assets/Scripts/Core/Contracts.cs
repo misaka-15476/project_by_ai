@@ -142,6 +142,7 @@ namespace ChronoEcho.Core
         public bool DashPressed;
         public bool SlashPressed;
         public bool EchoPressed;
+        public bool RetryCheckpoint;
         public float AimX;
         public float AimY;
 
