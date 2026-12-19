@@ -11,10 +11,11 @@ namespace ChronoEcho.Core
         public int Index;
         public bool Annex;
         public ChallengeModifier Challenge;
-        public bool Valid => Index >= 0 && Index < Count && (!Annex || Index == 1 || Index == 2)
+        public bool Valid => Index >= 0 && Index < Count && (!Annex || Index < Count - 1)
             && Seconds >= 0 && !float.IsInfinity(Seconds) && Deaths >= 0 && Parries >= 0
             && Bounces >= 0 && Style >= 0 && Enum.IsDefined(typeof(ChallengeModifier), Challenge);
-        private string RoomId => Annex ? (Index == 1 ? "sync" : "forge") : BuiltinLevels.BuiltinStages[Order[Index]].Id;
+        private static readonly string[] SideRooms = { "aqueduct", "sync", "forge", "rift" };
+        private string RoomId => Annex ? SideRooms[Index] : BuiltinLevels.BuiltinStages[Order[Index]].Id;
         public int Count => Order.Length;
         public float Seconds;
         public int Deaths;
@@ -26,6 +27,7 @@ namespace ChronoEcho.Core
         {
             if (Annex)
             {
+                if (Index == 0 || Index == 3) return BuiltinLevels.Crossing(Index == 3);
                 var hall = BuiltinLevels.CreateBlankEditableLevel();
                 hall.Chapter = true;
                 hall.Id = RoomId;
@@ -69,7 +71,7 @@ namespace ChronoEcho.Core
             Parries += cleared.ParryCount;
             Bounces += cleared.EchoBounceCount;
             Style += cleared.StylePoints;
-            if (!Annex && (Index == 1 || Index == 2)) Annex = true;
+            if (!Annex) Annex = true;
             else { Annex = false; Index++; }
             return true;
         }
@@ -480,6 +482,52 @@ namespace ChronoEcho.Core
             return null;
         }
 
+        internal static LevelData Crossing(bool rift)
+        {
+            var map = CreateBlankEditableLevel(rift ? 84 : 64);
+            map.Chapter = true;
+            map.Id = rift ? "rift" : "aqueduct";
+            map.Name = rift ? "逆流断轨" : "雨巷引水桥";
+            map.ParTimeSec = rift ? 36 : 24;
+            int floor = map.Height - 3;
+            void Strip(int x, int y, int length, TileType tile)
+            {
+                for (int i=0; i<length; i++) map.Grid[y*map.Width+x+i] = (int)tile;
+            }
+            void Balcony(int x, int width)
+            {
+                Strip(x, floor-2, width, TileType.OneWay);
+                map.Crystals.Add(new CrystalDef { Id="charge-"+x, Tx=x+width/2, Ty=floor-3 });
+            }
+            void Save(int x) => map.Checkpoints.Add(new CheckpointDef { Id="bridge-"+x, Tx=x, Ty=floor });
+            void Hint(int x, string text) => map.Hints.Add(new HintDef { Tx=x, Ty=floor, Text=text });
+            if (!rift)
+            {
+                Hint(5,"起跳越过尖刺 · 上层引水槽可补充冲刺");
+                Strip(12,floor,2,TileType.Spike);
+                Balcony(20,8);
+                Strip(23,floor,3,TileType.Spike);
+                Save(31);
+                Hint(34,"留一道残影压板 · 穿门后准备起跳");
+                map.Plates.Add(new PlateDef { Id="sluice", Tx=36, Ty=floor, WidthTiles=3 });
+                map.Gates.Add(new GateDef { Id="lock", Tx=44, Ty=1, HeightTiles=floor, PlateId="sluice" });
+                Strip(52,floor,3,TileType.Spike);
+            }
+            else
+            {
+                Hint(5,"断轨上方有补给 · 冻结挡不住地刺");
+                foreach (int x in new[] { 12,24,40,56,69 }) Strip(x,floor,3,TileType.Spike);
+                Balcony(10,7);
+                Balcony(38,8);
+                Balcony(67,7);
+                Save(32);
+                Save(62);
+                Hint(33,"踩上高轨避开炮线 · 也可以冻结弹幕");
+                map.Enemies.Add(new EnemyDef { Id="rail-gun", Kind=EnemyKind.Turret, Tx=49, Ty=floor, Facing=-1 });
+            }
+            return map;
+        }
+
         public static LevelData Training()
         {
             var level = CreateBlankEditableLevel();
@@ -494,9 +542,11 @@ namespace ChronoEcho.Core
             return level;
         }
 
-        public static LevelData CreateBlankEditableLevel()
+        public static LevelData CreateBlankEditableLevel() => CreateBlankEditableLevel(28);
+
+        private static LevelData CreateBlankEditableLevel(int requestedWidth)
         {
-            int width = Math.Max(28, GameConstants.MinLevelWidth);
+            int width = Math.Max(requestedWidth, GameConstants.MinLevelWidth);
             int height = Math.Max(14, GameConstants.MinLevelHeight);
             int[] grid = new int[width * height];
 

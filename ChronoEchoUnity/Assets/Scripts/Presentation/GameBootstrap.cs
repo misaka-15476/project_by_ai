@@ -890,7 +890,7 @@ namespace ChronoEcho.Presentation
             GUILayout.BeginArea(new Rect(box.x + 18f, box.y + 16f, box.width - 36f, box.height - 32f));
 
             GUILayout.Label("CHRONO-ECHO // 时序回响", _titleStyle);
-            GUILayout.Label("第一章 · 逆钟之城   /   五区七室     1–5 单区选择    B 首领练习    N 继续章节", _subtitleStyle);
+            GUILayout.Label("第一章 · 逆钟之城   /   五区九室     1–5 单区选择    B 首领练习    N 继续章节", _subtitleStyle);
             GUILayout.Space(14f);
 
             // Built-in stage cards

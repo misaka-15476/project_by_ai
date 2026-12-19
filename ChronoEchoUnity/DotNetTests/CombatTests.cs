@@ -78,7 +78,7 @@ namespace ChronoEcho.Tests
         {
             var chapter = new ChapterRun();
             float elapsed = 0;
-            foreach (string stage in new[] {"stage-1","stage-2","sync","stage-3","forge","stage-5","stage-4"})
+            foreach (string stage in new[] {"stage-1","aqueduct","stage-2","sync","stage-3","forge","stage-5","rift","stage-4"})
             {
                 var room = chapter.BuildRoom();
                 Assert.That(room.Id, Is.EqualTo(stage));
