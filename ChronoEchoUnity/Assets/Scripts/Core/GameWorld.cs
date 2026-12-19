@@ -1340,7 +1340,13 @@ namespace ChronoEcho.Core
                 }
                 MarkSlashHit(owner, eventId, key);
 
+                StrikeKind strike = owner == BulletOwner.Echo ? Echo.Strike : Player.Strike;
                 EnemyDamageResult res = enemy.Damage(1, events, attackerX, false, owner == BulletOwner.Echo);
+                if (res.Dealt > 0)
+                {
+                    enemy.ApplyImpact(strike, attackerX);
+                    if (owner == BulletOwner.Player) Player.OnStrikeDamage();
+                }
                 if (res.Blocked && owner == BulletOwner.Player && res.KnockbackDir != 0)
                 {
                     Player.Vx = res.KnockbackDir * 190f;
@@ -1387,6 +1393,7 @@ namespace ChronoEcho.Core
                     else
                     {
                         BossDamageResult res = Boss.Damage(1, attackerX, false, events);
+                        if (res.Dealt > 0 && owner == BulletOwner.Player) Player.OnStrikeDamage();
                         if (res.Blocked && owner == BulletOwner.Player && res.KnockbackDir != 0)
                         {
                             Player.Vx = res.KnockbackDir * 210f;

@@ -203,7 +203,7 @@ namespace ChronoEcho.Presentation
             FlushInputs();
             _binding = -1;
             _clearHandled = false;
-            _noticeUntil = 0;
+            _noticeUntil = _strikeUntil = 0;
             _previousBest = 0;
             _audio.StopVoices();
             _lastClearWasNewBest = false;
@@ -223,7 +223,7 @@ namespace ChronoEcho.Presentation
             FlushInputs();
             _binding = -1;
             _clearHandled = false;
-            _noticeUntil = 0;
+            _noticeUntil = _strikeUntil = 0;
             _previousBest = 0;
             _audio.StopVoices();
             _lastClearWasNewBest = false;
@@ -240,7 +240,7 @@ namespace ChronoEcho.Presentation
             FlushInputs();
             _binding = -1;
             _clearHandled = false;
-            _noticeUntil = 0;
+            _noticeUntil = _strikeUntil = 0;
             _previousBest = 0;
             _audio.StopVoices();
             _engine.SetMode(GameMode.Title);
@@ -910,8 +910,26 @@ namespace ChronoEcho.Presentation
             GUI.matrix = previous;
         }
 
+        private int _strikeUntil;
+        private string _strikeLabel;
+
         private void ShowFeedback(GameEvent ev)
         {
+            if (ev.Type == GameEventType.Slash && !ev.FromEcho)
+            {
+                _strikeLabel = _currentView.Player.Strike switch
+                {
+                    StrikeKind.First => "一段 · 快斩",
+                    StrikeKind.Second => "二段 · 逆斩",
+                    StrikeKind.Finisher => "三段 · 终结",
+                    StrikeKind.Air => "空中斩",
+                    StrikeKind.Plunge => "下劈",
+                    StrikeKind.Rising => "上挑",
+                    StrikeKind.Dash => "冲刺斩",
+                    _ => ""
+                };
+                _strikeUntil = _currentView.Tick + 48;
+            }
             string cause = ev.Source switch
             {
                 DamageSource.Spike => "尖刺",
@@ -1013,7 +1031,12 @@ namespace ChronoEcho.Presentation
             }
             if (_currentView.StyleCombo > 0)
                 GUI.Label(new Rect(18, 62, 274, 32), $"连击  {_currentView.DynamicStyleRank}  ×{_currentView.StyleCombo}   {_currentView.StylePoints} 分", _headerStyle);
-            if (!_showXRay) DrawGateLabels(scale, width);
+            if (!_showXRay)
+            {
+                DrawGateLabels(scale, width);
+                if (_currentView.Tick < _strikeUntil)
+                    GUI.Label(new Rect(18, 92, 238, 28), _strikeLabel, _headerStyle);
+            }
             GUI.matrix = previous;
             if (pause)
             {

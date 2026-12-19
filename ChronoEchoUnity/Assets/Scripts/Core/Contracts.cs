@@ -131,6 +131,11 @@ namespace ChronoEcho.Core
         }
     }
 
+    public enum StrikeKind
+    {
+        None, First, Second, Finisher, Air, Rising, Plunge, Dash
+    }
+
     [Serializable]
     public struct InputFrame
     {
@@ -467,6 +472,7 @@ namespace ChronoEcho.Core
         public float DashDirX;
         public float DashDirY;
         public float SlashTimer;
+        public StrikeKind Strike;
         public float SlashDirX;
         public float SlashDirY;
         public float SlashAngle;
@@ -495,6 +501,7 @@ namespace ChronoEcho.Core
         public int Facing;
         public PlayerAnimState Anim;
         public bool SlashActive;
+        public StrikeKind Strike;
         public float SlashDirX;
         public float SlashDirY;
         public float Progress;

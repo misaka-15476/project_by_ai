@@ -101,6 +101,27 @@ namespace ChronoEcho.Core
         public float SlashAngle;
         public int SlashEventId;
         public int NextSlashId;
+        public StrikeKind Strike { get; private set; }
+        private int _chainTicks;
+        private int _queuedTicks;
+        private float _queuedX, _queuedY;
+        private bool _bounced;
+        private const int ChainWindow = 60;
+        private const int InputBuffer = 2;
+
+        private void ClearChain()
+        {
+            _chainTicks = _queuedTicks = 0;
+            _queuedX = _queuedY = 0;
+        }
+
+        public void OnStrikeDamage()
+        {
+            if (Strike != StrikeKind.Plunge || _bounced || Grounded || SlashTicks <= 0) return;
+            _bounced = true;
+            ApplyEchoBounce();
+            Vy = -480f;
+        }
         public int InvulnTicks;
         public bool Alive = true;
         public int CoyoteTicks;
@@ -145,6 +166,9 @@ namespace ChronoEcho.Core
             SlashAngle = 0f;
             SlashEventId = 0;
             NextSlashId = 0;
+            Strike = StrikeKind.None;
+            _bounced = false;
+            ClearChain();
             InvulnTicks = 0;
             Alive = true;
             CoyoteTicks = 0;
@@ -249,7 +273,16 @@ namespace ChronoEcho.Core
             }
 
             // Melee slash trigger (4-way directional support).
-            if (input.SlashPressed && SlashCooldownTicks == 0)
+            if (_chainTicks > 0) _chainTicks--;
+            if (_queuedTicks > 0) _queuedTicks--;
+            if (input.SlashPressed && _chainTicks > 0 && Grounded && SlashCooldownTicks > 0 && SlashCooldownTicks <= InputBuffer)
+            {
+                _queuedTicks = InputBuffer + 1;
+                _queuedX = directionOverrides?.SlashMoveX ?? moveX;
+                if (Math.Abs(_queuedX) <= 0.1f) _queuedX = Facing * 0.2f;
+                _queuedY = directionOverrides?.SlashMoveY ?? moveY;
+            }
+            if ((input.SlashPressed || _queuedTicks > 0) && SlashCooldownTicks == 0)
             {
                 float slashX = directionOverrides.HasValue && directionOverrides.Value.SlashMoveX.HasValue
                     ? Clamp(directionOverrides.Value.SlashMoveX.Value, -1f, 1f)
@@ -258,6 +291,13 @@ namespace ChronoEcho.Core
                     ? Clamp(directionOverrides.Value.SlashMoveY.Value, -1f, 1f)
                     : moveY;
 
+                if (!input.SlashPressed)
+                {
+                    slashX = _queuedX;
+                    slashY = _queuedY;
+                }
+                _queuedTicks = 0;
+                _queuedX = _queuedY = 0;
                 float dirX = 0f;
                 float dirY = 0f;
                 if (slashY < -0.5f && Math.Abs(slashY) >= Math.Abs(slashX))
@@ -281,6 +321,16 @@ namespace ChronoEcho.Core
                     dirX = Facing;
                 }
 
+                bool dashCut = Dashing || (input.DashPressed && DashReady && DashCooldownTicks == 0);
+                bool onFloor = Grounded && !input.JumpPressed;
+                Strike = dashCut ? StrikeKind.Dash
+                    : dirY < 0 ? StrikeKind.Rising
+                    : !onFloor ? (dirY > 0 ? StrikeKind.Plunge : StrikeKind.Air)
+                    : dirY > 0 ? StrikeKind.First
+                    : _chainTicks == 0 ? StrikeKind.First
+                    : Strike == StrikeKind.First ? StrikeKind.Second : StrikeKind.Finisher;
+                _chainTicks = dirY == 0 && (Strike == StrikeKind.First || Strike == StrikeKind.Second) ? ChainWindow : 0;
+                _bounced = false;
                 SlashDirX = dirX;
                 SlashDirY = dirY;
                 SlashAngle = (float)Math.Atan2(dirY, dirX);
@@ -604,6 +654,7 @@ namespace ChronoEcho.Core
                 return false;
             }
 
+            ClearChain();
             Hp = Math.Max(0, Hp - amount);
             if (Hp <= 0)
             {
@@ -640,6 +691,7 @@ namespace ChronoEcho.Core
             {
                 return;
             }
+            ClearChain();
             Alive = false;
             Hp = 0;
             Vx = 0f;
@@ -680,6 +732,12 @@ namespace ChronoEcho.Core
                 .Float(SlashDirY)
                 .Int(SlashEventId)
                 .Int(NextSlashId)
+                .Int((int)Strike)
+                .Int(_chainTicks)
+                .Int(_queuedTicks)
+                .Float(_queuedX)
+                .Float(_queuedY)
+                .Bool(_bounced)
                 .Int(InvulnTicks)
                 .Bool(Alive)
                 .Int(CoyoteTicks)
@@ -712,6 +770,7 @@ namespace ChronoEcho.Core
                 DashDirX = DashDirX,
                 DashDirY = DashDirY,
                 SlashTimer = SlashTicks * GameConstants.FixedDtF,
+                Strike = SlashTicks > 0 ? Strike : StrikeKind.None,
                 SlashDirX = SlashDirX,
                 SlashDirY = SlashDirY,
                 SlashAngle = SlashAngle,

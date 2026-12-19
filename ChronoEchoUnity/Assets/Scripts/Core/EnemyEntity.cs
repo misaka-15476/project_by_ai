@@ -240,6 +240,16 @@ namespace ChronoEcho.Core
             }
         }
 
+        public void ApplyImpact(StrikeKind strike, float fromX)
+        {
+            if (!Alive || Kind == EnemyKind.Turret || ShieldActive) return;
+            if (strike != StrikeKind.Finisher && strike != StrikeKind.Dash) return;
+            Stunned = true;
+            State = EnemyState.Stunned;
+            _stunTicks = Math.Max(_stunTicks, strike == StrikeKind.Finisher ? 30 : 15);
+            Vx = (fromX <= X + W * 0.5f ? 1 : -1) * (strike == StrikeKind.Finisher ? 260f : 165f);
+        }
+
         public EnemyDamageResult Damage(
             int amount,
             List<GameEvent> events,
@@ -507,7 +517,7 @@ namespace ChronoEcho.Core
                 if (_stunTicks <= 0)
                 {
                     Stunned = false;
-                    ShieldActive = true;
+                    ShieldActive = Kind == EnemyKind.Shield;
                     State = EnemyState.Patrol;
                 }
                 ApplyGroundPhysics(ctx);

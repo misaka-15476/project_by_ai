@@ -45,6 +45,8 @@ namespace ChronoEcho.Core
         private readonly float[] _bufVy = new float[GameConstants.EchoMaxFrames];
         private readonly sbyte[] _bufFacing = new sbyte[GameConstants.EchoMaxFrames];
         private readonly byte[] _bufAnim = new byte[GameConstants.EchoMaxFrames];
+        private readonly StrikeKind[] _strikes = new StrikeKind[GameConstants.EchoMaxFrames];
+        public StrikeKind Strike { get; private set; }
         private readonly byte[] _bufSlashActive = new byte[GameConstants.EchoMaxFrames];
         private readonly float[] _bufSlashDirX = new float[GameConstants.EchoMaxFrames];
         private readonly float[] _bufSlashDirY = new float[GameConstants.EchoMaxFrames];
@@ -103,6 +105,7 @@ namespace ChronoEcho.Core
             SlashDirX = 1f;
             SlashDirY = 0f;
             SlashEventId = 0;
+            Strike = StrikeKind.None;
             BounceCooldownTicks = 0;
             _lastEmittedSlashEventId = -1;
             HitRecords.Clear();
@@ -172,6 +175,7 @@ namespace ChronoEcho.Core
             _bufVy[idx] = player.Vy;
             _bufFacing[idx] = (sbyte)(player.Facing < 0 ? -1 : 1);
             _bufAnim[idx] = EncodeAnim(player.Anim);
+            _strikes[idx] = player.Strike;
             _bufSlashActive[idx] = (byte)(player.CanCounterLance ? 2 : player.SlashTicks > 0 ? 1 : 0);
             _bufSlashDirX[idx] = player.SlashDirX;
             _bufSlashDirY[idx] = player.SlashDirY;
@@ -371,6 +375,7 @@ namespace ChronoEcho.Core
                 .Float(SlashDirX)
                 .Float(SlashDirY)
                 .Int(SlashEventId)
+                .Int((int)Strike)
                 .Int(BounceCooldownTicks)
                 .Int(_lastEmittedSlashEventId)
                 .Int(HitRecords.Count);
@@ -417,6 +422,7 @@ namespace ChronoEcho.Core
                 Facing = Facing,
                 Anim = Anim,
                 SlashActive = State == EchoState.Active && SlashActive,
+                Strike = SlashActive ? Strike : StrikeKind.None,
                 SlashDirX = SlashDirX,
                 SlashDirY = SlashDirY,
                 Progress = progress,
@@ -477,6 +483,7 @@ namespace ChronoEcho.Core
             SlashDirX = _bufSlashDirX[idx];
             SlashDirY = _bufSlashDirY[idx];
             SlashEventId = _bufSlashEventId[idx];
+            Strike = _strikes[idx];
         }
 
         private static byte EncodeAnim(PlayerAnimState anim)
