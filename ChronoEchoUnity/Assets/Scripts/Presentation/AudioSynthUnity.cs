@@ -141,10 +141,12 @@ namespace ChronoEcho.Presentation
                 if (enemy.Alive && Mathf.Abs(enemy.X - view.Player.X) < 230 &&
                     Mathf.Abs(enemy.Y - view.Player.Y) < 120) _combatUntil = view.ElapsedSec + 4;
             }
+            int zone = ChapterRun.Zone(view.Level.Id);
+            string zoneTrack = ChapterRun.Areas[Mathf.Clamp(zone, 0, ChapterRun.Areas.Length - 1)] + "_Theme";
             string name = view.Mode == GameMode.Title ? "Echoes_of_Tomorrow"
                 : view.Level.Id == "dojo" ? "Clockwork_Dojo"
-                : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Archon_Overdrive" : "ARCHON_0")
-                : view.Level.Chapter ? (view.Level.Id == "stage-1" || view.Level.Id == "stage-2" || view.Level.Id == "sync" ? "City_In_Reverse" : "Furnace_Pursuit")
+                : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Archon_Overdrive" : "Sanctum_Theme")
+                : view.Level.Chapter ? zoneTrack
                 : _combatUntil > view.ElapsedSec ? "Temporal_Rush" : "Broken_Clockwork";
             if (_music.clip != null && !_music.isPlaying) _music.UnPause();
             _fade = Mathf.MoveTowards(_fade, name == _trackName ? 1f : 0f, Time.unscaledDeltaTime * 4f);

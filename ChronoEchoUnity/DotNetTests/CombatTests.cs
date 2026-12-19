@@ -73,12 +73,47 @@ namespace ChronoEcho.Tests
             Assert.That(new ChapterRun { Index=2, Annex=true }.Valid, Is.True);
         }
 
+        [TestCase(false, 19)]
+        [TestCase(true, 24)]
+        public void ChapterBranchesAndCollectibles(bool trials, int count)
+        {
+            var run = new ChapterRun();
+            var rooms = new System.Collections.Generic.HashSet<string>();
+            for (int i=0; i<count; i++)
+            {
+                var room = run.BuildRoom();
+                Assert.That(run.Valid && rooms.Add(room.Id), Is.True, room.Id);
+                var end = new WorldView { Level=room, Cleared=true, MemoryTaken=run.Extension>0 && !run.Trial };
+                Assert.That(run.Advance(end,trials), Is.EqualTo(i<count-1));
+            }
+            Assert.That(run.Found, Is.EqualTo(10));
+            Assert.That(run.Seals, Is.EqualTo(trials ? 31 : 0));
+        }
+
+        [Test]
+        public void SkipOptionalTrialWithoutAwardingSeal()
+        {
+            var run = new ChapterRun { Index=3, Extension=2, Trial=true };
+            Assert.That(run.LeaveTrial(), Is.True);
+            Assert.That(run.BuildRoom().Id, Is.EqualTo("stairs"));
+            Assert.That(run.Seals, Is.Zero);
+            Assert.That(run.LeaveTrial(), Is.False);
+        }
+
         [Test]
         public void ChapterRoute()
         {
             var chapter = new ChapterRun();
             float elapsed = 0;
-            foreach (string stage in new[] {"stage-1","aqueduct","stage-2","sync","stage-3","forge","stage-5","rift","stage-4"})
+            string[] stages =
+            {
+                "stage-1", "aqueduct", "canal", "roofs",
+                "stage-2", "sync", "stacks", "pendulums",
+                "stage-3", "forge", "casting", "knight",
+                "stage-5", "rift", "shards", "mirror",
+                "stairs", "vestry", "stage-4"
+            };
+            foreach (string stage in stages)
             {
                 var room = chapter.BuildRoom();
                 Assert.That(room.Id, Is.EqualTo(stage));
@@ -96,6 +131,7 @@ namespace ChronoEcho.Tests
                     input.SlashPressed = data[4] == "1";
                     input.EchoPressed = data[5] == "1";
                     input.Freeze = data.Length > 6 && data[6] == "1";
+                    input.AttackHeld = data.Length > 7 && data[7] == "1";
                     w.Step(input);
                     if (w.Cleared) break;
                 }

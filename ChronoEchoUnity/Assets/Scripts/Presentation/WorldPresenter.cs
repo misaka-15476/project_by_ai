@@ -38,7 +38,9 @@ namespace ChronoEcho.Presentation
 
         // Cached tile renderers (rebuilt only when level grid changes)
         private readonly List<SpriteRenderer> _tileRenderers = new List<SpriteRenderer>(512);
+        private readonly List<SpriteRenderer> _decorRenderers = new List<SpriteRenderer>(48);
         private string _builtLevelKey = string.Empty;
+        public int CurrentZone { get; private set; } = -1;
 
         // Dynamic entity renderer pools (zero GC churn per frame)
         private readonly List<float> _plateDepth = new List<float>();
@@ -52,6 +54,38 @@ namespace ChronoEcho.Presentation
         private readonly List<LineRenderer> _xrayLines = new List<LineRenderer>(MaxXRayLines);
 
         private SpriteRenderer _goalRenderer;
+        private readonly List<SpriteRenderer> _weather = new List<SpriteRenderer>();
+        private static readonly Color[] WeatherColors = {
+            new Color(.53f,.77f,.96f,.38f),new Color(.91f,.79f,.45f,.65f),
+            new Color(1,.42f,.12f,.85f),new Color(.55f,.93f,1,.7f),new Color(1,.84f,.6f,.5f)
+        };
+
+        private void RenderWeather(WorldView view, float height)
+        {
+            int zone = CurrentZone;
+            int count = zone < 0 ? 0 : ReduceFlash ? 12 : zone == 0 ? 84 : 42;
+            float time = view.Tick/120f;
+            for (int i=0;i<count;i++)
+            {
+                var sr = GetOrAddRenderer(_weather,i,"Atmosphere",_propsRoot,"BackgroundMid",8);
+                sr.gameObject.SetActive(true);
+                sr.sprite = _art.WhitePixel;
+                float phase = i * 2.39996f;
+                float drift = (1+i%5*.15f)*time;
+                float velocity = zone==0 ? 370 : zone==2 ? -58 : zone==3 ? -17 : zone==4 ? 26 : 9;
+                float y = Mathf.Repeat(i*113+velocity*drift,height);
+                float x = view.Player.X + Mathf.Repeat(i*269-view.Player.X*.32f+Mathf.Sin(phase+time)*14 -
+                    (zone==0 ? y*.2f : 0),1400)-700;
+                sr.transform.position=WorldToUnity(x,y,height);
+                sr.transform.rotation=Quaternion.Euler(0,0,zone==0 ? -12 : zone==3 ? 45 : 0);
+                sr.color=WeatherColors[zone];
+                Fit(sr,.035f+i%3*.009f,zone==0 ? .32f : zone==2 ? .09f : .05f);
+            }
+            HideTail(_weather,count);
+        }
+        private SpriteRenderer _cacheCoverRenderer, _cacheChestRenderer, _memoryGearRenderer;
+        private float _cacheOpenTime = -1f;
+        private bool _wasCacheOpen;
         private SpriteRenderer _playerRenderer;
         private SpriteRenderer _playerSlashRenderer;
         private LineRenderer _playerScarfLine;
@@ -161,6 +195,12 @@ namespace ChronoEcho.Presentation
             _xrayRoot = CreateChildRoot("XRayRoot");
 
             _goalRenderer = CreateSpriteObject("ExitPortal", _propsRoot, "Props", 1, _art.GoalOpen);
+            _cacheCoverRenderer = CreateSpriteObject("BreakableCover", _propsRoot, "Props", 4, _art.WhitePixel);
+            _cacheCoverRenderer.gameObject.SetActive(false);
+            _cacheChestRenderer = CreateSpriteObject("RelicChest", _propsRoot, "Props", 2, _art.WhitePixel);
+            _cacheChestRenderer.gameObject.SetActive(false);
+            _memoryGearRenderer = CreateSpriteObject("MemoryGear", _propsRoot, "Props", 5, _art.WhitePixel);
+            _memoryGearRenderer.gameObject.SetActive(false);
 
             _playerRenderer = CreateSpriteObject("Player_ECHO07", _actorsRoot, "Player", 10, _art.Hero);
             _playerSlashRenderer = CreateSpriteObject("PlayerSlash", _vfxRoot, "VFX", 20, _art.SlashArc);
@@ -214,6 +254,8 @@ namespace ChronoEcho.Presentation
             EnsureInitialized();
             _playerMotion = _echoMotion = default;
             _finishUntil = 0;
+            _cacheOpenTime = -1f;
+            _wasCacheOpen = false;
             _enemyTimes.Clear();
             _plateDepth.Clear();
             _playerScarfReady = false;
@@ -245,6 +287,7 @@ namespace ChronoEcho.Presentation
             UpdateParticles(safeDt);
 
             RenderProps(view, levelHeightPx, safeDt);
+            RenderWeather(view,levelHeightPx);
             RenderPlayer(view.Player, t, safeDt, levelHeightPx);
             RenderEcho(view.Echo, t, safeDt, levelHeightPx);
             var partner = view.Partner;
@@ -266,7 +309,8 @@ namespace ChronoEcho.Presentation
 
         private void EnsureTilemapBuilt(LevelData level, float levelHeightPx)
         {
-            string key = level.Id + ":" + level.Width + "x" + level.Height + ":" + ComputeQuickGridHash(level.Grid);
+            CurrentZone = level.Chapter ? ChapterRun.Zone(level.Id) : -1;
+            string key = level.Id + ":" + level.Chapter + ":" + level.Width + "x" + level.Height + ":" + ComputeQuickGridHash(level.Grid);
             if (_builtLevelKey == key) return;
             _builtLevelKey = key;
 
@@ -298,6 +342,32 @@ namespace ChronoEcho.Presentation
             {
                 _tileRenderers[i].gameObject.SetActive(false);
             }
+
+            int decorUsed = 0;
+            if (level.Chapter && CurrentZone >= 0)
+            {
+                for (int tx = 4; tx < level.Width - 4; tx += 7)
+                {
+                    if (Mathf.Abs(tx - level.Spawn.Tx) < 2 || Mathf.Abs(tx - level.Goal.Tx) < 3) continue;
+                    for (int ty = level.Height - 3; ty >= 2; ty--)
+                    {
+                        int here = ty * level.Width + tx;
+                        int below = (ty + 1) * level.Width + tx;
+                        if (here >= grid.Length || below >= grid.Length) continue;
+                        if (grid[here] != (int)TileType.Empty || grid[below] != (int)TileType.Solid) continue;
+                        int variant = Mathf.Abs((tx * 31 + ty * 17 + CurrentZone * 13) % 6);
+                        string propId = CurrentZone == 4 ? $"Sanctum_Relics_0_{variant}" : $"Zone_Props_{CurrentZone}_{variant}";
+                        SpriteRenderer propSr = GetOrAddRenderer(_decorRenderers, decorUsed++, "ZoneProp", _propsRoot, "Props", 0);
+                        propSr.gameObject.SetActive(true);
+                        propSr.sprite = Art02.Get(propId);
+                        propSr.color = new Color(0.76f, 0.78f, 0.84f, 0.90f);
+                        propSr.transform.position = WorldToUnity((tx + 0.5f) * GameConstants.TileSize, (ty + 0.42f) * GameConstants.TileSize, levelHeightPx);
+                        Fit(propSr, 1.35f, 1.35f);
+                        break;
+                    }
+                }
+            }
+            HideTail(_decorRenderers, decorUsed);
         }
 
         private static int ComputeQuickGridHash(int[] grid)
@@ -385,10 +455,58 @@ namespace ChronoEcho.Presentation
             }
             HideTail(_checkpointRenderers, checkpoints.Count);
 
-            // Exit Portal (sealed when Boss is alive)
+            // Breakable cover and optional memory cache (v0.5 district rooms)
+            int cacheIdx = view.Level.Chapter ? Array.IndexOf(ChapterRun.Routes, view.Level.Id) : -1;
+            if (cacheIdx >= 0)
+            {
+                if (view.CacheOpen && !_wasCacheOpen) _cacheOpenTime = _visualTime;
+                else if (!view.CacheOpen) _cacheOpenTime = -1f;
+                _wasCacheOpen = view.CacheOpen;
+                float openAge = _cacheOpenTime >= 0f ? _visualTime - _cacheOpenTime : 0f;
+
+                var anchor = ChapterRun.CacheAnchor(cacheIdx);
+                float cx = anchor.Tx * GameConstants.TileSize;
+                float cy = anchor.Ty * GameConstants.TileSize;
+                int bRow = Mathf.Clamp(ChapterRun.Zone(view.Level.Id), 0, 3);
+                int bFrame = !view.CacheOpen ? 0 : Mathf.Clamp(1 + (int)(openAge * 14f), 1, 5);
+                _cacheCoverRenderer.gameObject.SetActive(true);
+                _cacheCoverRenderer.sprite = Art02.Get($"Breakables_{bRow}_{bFrame}");
+                _cacheCoverRenderer.transform.position = SimRectToUnityCenter(cx, cy, 32f, 64f, levelHeightPx);
+                Fit(_cacheCoverRenderer, 1.25f, 2.0f);
+
+                int cFrame = !view.CacheOpen ? 0 : Mathf.Clamp(1 + (int)(openAge * 10f), 1, 5);
+                _cacheChestRenderer.gameObject.SetActive(true);
+                _cacheChestRenderer.sprite = Art02.Get($"Sanctum_Relics_3_{cFrame}");
+                _cacheChestRenderer.transform.position = SimRectToUnityCenter(cx + 64f, cy + 20f, 48f, 44f, levelHeightPx);
+                Fit(_cacheChestRenderer, 1.4f, 1.4f);
+
+                _memoryGearRenderer.gameObject.SetActive(!view.MemoryTaken);
+                if (!view.MemoryTaken)
+                {
+                    _memoryGearRenderer.sprite = Art02.Get($"Sanctum_Relics_1_{(int)(_visualTime * 10f) % 6}");
+                    Vector3 gearPos = SimRectToUnityCenter(cx + 64f, cy + 4f, 48f, 32f, levelHeightPx);
+                    _memoryGearRenderer.transform.position = new Vector3(gearPos.x, gearPos.y + Mathf.Sin(_visualTime * 4f) * 0.1f, 0f);
+                    Fit(_memoryGearRenderer, 0.85f, 0.85f);
+                }
+            }
+            else
+            {
+                _cacheCoverRenderer.gameObject.SetActive(false);
+                _cacheChestRenderer.gameObject.SetActive(false);
+                _memoryGearRenderer.gameObject.SetActive(false);
+            }
+
+            // Exit Portal (sealed when Boss or arena mini-boss is alive)
             bool sealedByBoss = view.Boss != null && view.Boss.Alive;
-            if (view.Level.Id == "forge")
+            if (view.Level.Id == "forge" || view.Level.Id == "knight")
                 foreach (var unit in view.Enemies) sealedByBoss |= unit.Alive;
+            int trial = view.Level.Chapter ? Array.IndexOf(ChapterRun.Trials,view.Level.Id) : -1;
+            if (trial >= 0)
+            {
+                int alive = 0;
+                foreach (var foe in view.Enemies) if (foe.Alive) alive++;
+                sealedByBoss = !ChapterRun.TrialReady(trial,view.EchoBounceCount,view.ParryCount,alive);
+            }
             _goalRenderer.gameObject.SetActive(true);
             _goalRenderer.sprite = Animations.Prop(3, sealedByBoss ? 0 : (int)(_visualTime * 9f) % 6,
                 sealedByBoss ? _art.GoalSealed : _art.GoalOpen);
@@ -601,15 +719,15 @@ namespace ChronoEcho.Presentation
             {
                 EnemyView e = enemies[i];
                 var warn = GetOrAddRenderer(_warnings,i,"Warning",_actorsRoot,"VFX",20);
-                bool hammerWarn = e.Id=="dojo-hammer";
+                bool hammerWarn = e.Id=="dojo-hammer" || e.Id=="knight";
                 bool lockOn = e.Id=="dojo-drone";
                 warn.gameObject.SetActive(e.Alive && e.Telegraph > 0 && !e.Stunned && (hammerWarn || lockOn || e.Kind == EnemyKind.Stalker));
                 if (warn.gameObject.activeSelf)
                 {
                     int sign = hammerWarn ? 0 : lockOn ? 1 : 2;
                     warn.sprite = Art02.Get($"Threat_Signs_{sign}_{Mathf.Min(5,(int)(e.Telegraph*6))}");
-                    warn.transform.position = WorldToUnity(e.X+e.W/2+(sign==2 ? e.Facing*70 : 0), e.Y+(lockOn ? e.H/2 : e.H), levelHeightPx);
-                    Fit(warn,hammerWarn ? 5.3f : lockOn ? 1.6f : 3f,1.2f);
+                    warn.transform.position = WorldToUnity(e.X+e.W/2+(e.Sweeping ? e.Facing*64 : sign==2 ? e.Facing*70 : 0), e.Y+(lockOn ? e.H/2 : e.H), levelHeightPx);
+                    Fit(warn,e.Sweeping ? 4f : hammerWarn ? 5.3f : lockOn ? 1.6f : 3f,1.2f);
                 }
                 SpriteRenderer sr = GetOrAddRenderer(_enemyRenderers, i, "Enemy", _actorsRoot, "Enemies", 5);
                 SpriteRenderer shieldSr = GetOrAddRenderer(_enemyShieldRenderers, i, "EnemyShieldArc", _actorsRoot, "Enemies", 7);
@@ -647,7 +765,15 @@ namespace ChronoEcho.Presentation
                     sr.sprite = Art02.Get($"Relay_Warden_{pose}_{(int)(age*12)%6}");
                     Fit(sr, facing*1.5f,1.5f);
                 }
-                if (e.Id == "dojo-hammer" || e.Id == "dojo-drone")
+                if (e.Id == "knight")
+                {
+                    int frame = !e.Alive ? Mathf.Min(5, (int)(age * 24)) : e.Telegraph > 0 ? Mathf.Min(5, (int)(6 * e.Telegraph)) : (int)(age * 10) % 6;
+                    string atlas = (!e.Alive || e.Stunned || e.HitFlash > 0f) ? "Knight_Reactions" : "Pendulum_Knight";
+                    int row = !e.Alive ? 3 : e.Stunned ? 1 : e.HitFlash > 0f ? 0 : e.Telegraph > 0 ? 2 : e.State == "recover" ? 3 : 0;
+                    sr.sprite = Art02.Get($"{atlas}_{row}_{frame}");
+                    Fit(sr, facing * 2.1f, 2.1f);
+                }
+                else if (e.Id == "dojo-hammer" || e.Id == "dojo-drone")
                 {
                     bool hammer = e.Id == "dojo-hammer";
                     int frame = !e.Alive ? Mathf.Min(5,(int)(age * 24)) : e.Telegraph > 0 ? Mathf.Min(5,(int)(6*e.Telegraph)) : (int)(age*10)%6;

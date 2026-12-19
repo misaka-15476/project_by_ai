@@ -203,6 +203,7 @@ namespace ChronoEcho.Presentation
         {
             if (_levelOrigin != "chapter") _chapter = null;
             _arrival = Time.unscaledTime;
+            _enterTrial = _archiveOpen = _loggedMemory = false;
             FlushInputs();
             _binding = -1;
             _clearHandled = false;
@@ -322,9 +323,30 @@ namespace ChronoEcho.Presentation
                 }
             }
 
+            if (_currentView.MemoryTaken && !_loggedMemory)
+            {
+                int memory = Array.IndexOf(ChapterRun.Routes,_currentView.Level.Id);
+                if (memory >= 0)
+                {
+                    _loggedMemory = true;
+                    PlayerPrefs.SetInt(MemoryKey, PlayerPrefs.GetInt(MemoryKey,0) | (1<<memory));
+                    PlayerPrefs.Save();
+                    _notice = "记忆入藏 · " + Records[memory].Split('｜')[0];
+                    _noticeUntil = _currentView.Tick + 240;
+                }
+            }
             if (_currentView.Cleared && !_clearHandled)
             {
-                if (_chapter != null && _chapter.Advance(_currentView))
+                int trial = Array.IndexOf(ChapterRun.Trials,_currentView.Level.Id);
+                if (trial >= 0 && _currentView.Level.Chapter)
+                {
+                    PlayerPrefs.SetInt(SealKey, PlayerPrefs.GetInt(SealKey,0) | (1<<trial));
+                    string key = TrialTimeKey(trial);
+                    float previous = PlayerPrefs.GetFloat(key,float.MaxValue);
+                    if (_currentView.ElapsedSec < previous) PlayerPrefs.SetFloat(key,_currentView.ElapsedSec);
+                    PlayerPrefs.Save();
+                }
+                if (_chapter != null && _chapter.Advance(_currentView,_enterTrial))
                 {
                     SaveChapter();
                     StartLevelInternal(_chapter.BuildRoom());
@@ -444,6 +466,28 @@ namespace ChronoEcho.Presentation
         private void PollHotkeys()
         {
             if (_binding >= 0) { CaptureBinding(); return; }
+            if (_currentView.Mode == GameMode.Title)
+            {
+                if (KeyDown(Key.H)) { _archiveOpen = !_archiveOpen; return; }
+                if (_archiveOpen)
+                {
+                    int choice = GetPressedStageDigit();
+                    if (choice >= 1 && choice <= 5) _page = choice-1;
+                    if (WasPausePressed()) _archiveOpen = false;
+                    else if (WasConfirmPressed()) StartTrial(_page);
+                    return;
+                }
+            }
+            if (_chapter != null && _currentView.Mode == GameMode.Playing && KeyDown(Key.G))
+            {
+                if (_chapter.Trial && _chapter.LeaveTrial())
+                {
+                    SaveChapter();
+                    StartLevelInternal(_chapter.BuildRoom());
+                }
+                else if (_chapter.Extension == 2) _enterTrial = !_enterTrial;
+                return;
+            }
             if (_currentView.Mode == GameMode.Paused && KeyDown(Key.Backspace))
             { RetryCheckpoint(); return; }
             var pad = Gamepad.current;
@@ -699,6 +743,74 @@ namespace ChronoEcho.Presentation
             }
         }
 
+        private const string MemoryKey = "CE.v05.records", SealKey = "CE.v05.seals";
+        private bool _archiveOpen, _enterTrial, _loggedMemory;
+        private int _page;
+        private static readonly string[] RoomNames = ChapterRun.RoomNames;
+        private static readonly string[] DistrictNames = { "雨雾钟城", "时序档案馆", "巨型铸造厂", "断裂星轨", "机械圣堂" };
+        private static readonly string[] Records = {
+            "泵工手记｜水位线昨夜向上爬了三格。今晨开闸，流出来的却是昨天的雨。",
+            "屋脊来信｜送信人每天走同一条路。今天他在对面屋顶看见自己，手里拿着一封尚未写完的信。",
+            "借阅卡｜借出者和归还者签了同一个名字。两种笔迹，一种年轻，一种已经发抖。",
+            "校钟规程｜左摆记录，右摆重复。若两摆同时停住，请立刻离开档案馆，不要回应自己的脚步。",
+            "铸钟账簿｜这一炉没有铜。工人把城里每个人遗失的一分钟熔成了钟舌。",
+            "骑士遗言｜我答应守门直到换班。后来才知道，接替我的那个人被锁在了上一秒。",
+            "断轨报告｜列车仍按时进站。车窗后空空荡荡，站台却挤满了乘客的影子。",
+            "镜背刻字｜把手放在镜上。那只迟疑了一瞬才伸过来的手，才是你的。",
+            "守门人誓词｜执行者奉命留住最后一声钟响。它不曾问过，城里还有没有人愿意听。",
+            "末页｜十枚齿轮合拢时，指针终于向前走了一格。钟城的雨第一次落到了地上。"
+        };
+
+        private string TrialTimeKey(int zone) => "CE.v05.trial."+zone+"."+(int)_selectedChallenge;
+
+        private void StartTrial(int zone)
+        {
+            _levelOrigin = "trial";
+            StartLevelInternal(BuiltinLevels.TrialRoom(zone));
+        }
+
+        private void DrawArchive()
+        {
+            int records = PlayerPrefs.GetInt(MemoryKey,0);
+            int seals = PlayerPrefs.GetInt(SealKey,0);
+            GUILayout.Label("钟城档案    /    记忆与试炼", _titleStyle);
+            GUILayout.BeginHorizontal();
+            for(int i=0;i<5;i++)
+                if(GUILayout.Button($"{i+1}  {DistrictNames[i]}",i==_page?_accentButtonStyle:_buttonStyle,GUILayout.Height(38))) _page=i;
+            GUILayout.EndHorizontal();
+            GUILayout.Space(12);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(Art02.Tex(ChapterRun.Areas[_page]+"_Far"),GUILayout.Width(384),GUILayout.Height(216));
+            GUILayout.BeginVertical();
+            for(int i=2*_page;i<2*_page+2;i++)
+            {
+                bool unlocked = (records & (1<<i))!=0;
+                string[] item = Records[i].Split('｜');
+                GUILayout.Label($"记录 {i+1:00}   "+(unlocked?item[0]:"尚未找回"),_headerStyle);
+                GUILayout.Label(unlocked?item[1]:"在本区上层寻找封板，击碎后靠近宝匣。",new GUIStyle(_labelStyle){wordWrap=true},GUILayout.Width(686),GUILayout.Height(54));
+            }
+            GUILayout.EndVertical();
+            GUILayout.EndHorizontal();
+            float best = PlayerPrefs.GetFloat(TrialTimeKey(_page),0);
+            if (best>0) GUILayout.Label($"当前难度最快纪录   {best:F2} 秒",_labelStyle);
+            GUILayout.Label(ChapterRun.TrialNames[_page]+((seals&(1<<_page))!=0?"   ·   已获印记":"   ·   未完成"),_headerStyle);
+            GUILayout.Label(ChapterRun.TrialRules[_page]+"    /    独立练习不会覆盖章节存档",_labelStyle);
+            GUILayout.FlexibleSpace();
+            GUILayout.BeginHorizontal();
+            for(int i=0;i<2;i++)
+            {
+                int route = 2*_page+i;
+                if(GUILayout.Button("练习 · "+RoomNames[route], _buttonStyle, GUILayout.Height(40)))
+                {
+                    _levelOrigin="practice";
+                    StartLevelInternal(new ChapterRun{Index=_page,Extension=i+1}.BuildRoom());
+                }
+            }
+            if(GUILayout.Button("开始试炼 [Enter]",_accentButtonStyle,GUILayout.Height(40))) StartTrial(_page);
+            if(GUILayout.Button("返回 [H]",_buttonStyle,GUILayout.Height(40))) _archiveOpen=false;
+            GUILayout.EndHorizontal();
+        }
+
         private const string ChapterKey = "CE.v04.chapter";
         private float _arrival;
         private void SaveChapter()
@@ -889,8 +1001,19 @@ namespace ChronoEcho.Presentation
             GUI.DrawTexture(box, _texBgDark);
             GUILayout.BeginArea(new Rect(box.x + 18f, box.y + 16f, box.width - 36f, box.height - 32f));
 
+            if (_archiveOpen)
+            {
+                DrawArchive();
+                GUILayout.EndArea();
+                GUI.matrix = previous;
+                return;
+            }
+            GUILayout.BeginHorizontal();
             GUILayout.Label("CHRONO-ECHO // 时序回响", _titleStyle);
-            GUILayout.Label("第一章 · 逆钟之城   /   五区九室     1–5 单区选择    B 首领练习    N 继续章节", _subtitleStyle);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("钟城档案与试炼 [H]",_buttonStyle,GUILayout.Width(220),GUILayout.Height(38))) _archiveOpen=true;
+            GUILayout.EndHorizontal();
+            GUILayout.Label("第一章 · 逆钟之城   /   五区十九室 + 五项试炼     1–5 单区选择    B 首领练习    N 继续章节", _subtitleStyle);
             GUILayout.Space(14f);
 
             // Built-in stage cards
@@ -1110,8 +1233,28 @@ namespace ChronoEcho.Presentation
             GUI.DrawTexture(new Rect(16,48,24,24), Art02.Tex(_currentView.Partner != null ? "Chrono_Status_0_5" : "Chrono_Status_0_2"));
             GUI.Label(new Rect(44,46,310,28), (frozen ? $"冻结 {_currentView.FreezeTicks/120f:F1}s" : $"F 冻结 {charge}%") +
                 (_currentView.Partner != null ? "  双影 · V 清除" : ""), _labelStyle);
+            if (_chapter != null)
+            {
+                int found = _chapter.Found + (_chapter.Extension > 0 && _currentView.MemoryTaken ? 1 : 0);
+                GUI.DrawTexture(new Rect(364, 48, 22, 22), Art02.Tex("Sanctum_Relics_1_0"), ScaleMode.ScaleToFit);
+                GUI.Label(new Rect(390, 46, 120, 28), $"记忆 {found}/10", _labelStyle);
+            }
             if (_chapter != null && Time.unscaledTime - _arrival < .65f)
                 GUI.DrawTexture(new Rect(width-92,54,66,66), Art02.Tex("Chapter_Gate_1_" + Mathf.Clamp((int)((Time.unscaledTime-_arrival)*10),0,5)));
+            }
+            int trialId = Array.IndexOf(ChapterRun.Trials,_currentView.Level.Id);
+            if (trialId >= 0 && _currentView.Level.Chapter)
+            {
+                string progress = trialId==3 ? $"  {_currentView.EchoBounceCount}/2" :
+                    trialId==4 ? $"  {_currentView.ParryCount}/3" : "";
+                GUI.Label(new Rect(20,126,670,30),ChapterRun.TrialRules[trialId]+progress+(_chapter!=null?"    G 离开试炼":""),_headerStyle);
+            }
+            else if (_chapter != null && _chapter.Extension == 2)
+                GUI.Label(new Rect(20,126,510,30),_enterTrial?"出口通往试炼 · G 取消":"G 选择支线 · "+ChapterRun.TrialNames[_chapter.Index],_labelStyle);
+            if (_currentView.Level.Id=="knight" && _currentView.Enemies.Count>0)
+            {
+                var knight = _currentView.Enemies[0];
+                GUI.Label(new Rect(width/2-140,108,280,26),$"摆锤骑士   {knight.Hp}/{knight.MaxHp}   "+(knight.Stunned?"失衡":knight.Telegraph>0 && knight.Sweeping?"横扫":knight.Hp<=12?"双重震波":"重甲"),_headerStyle);
             }
             if (ratio > 0) GUI.DrawTexture(new Rect(432, 32, 178 * Mathf.Clamp01(ratio), 7), Art02.Tex("HUD_2_2"));
             GUI.Label(new Rect(654, 10, 110, 28), $"{_currentView.ElapsedSec + (_chapter?.Seconds ?? 0):F2} 秒", _labelStyle);
@@ -1307,6 +1450,7 @@ namespace ChronoEcho.Presentation
                 GUILayout.Label($"五区总用时  {_chapter.Seconds + _currentView.ElapsedSec:F2} 秒", _subtitleStyle);
                 GUILayout.Label($"死亡  {_chapter.Deaths + _currentView.DeathCount}    弹反  {_chapter.Parries + _currentView.ParryCount}", _labelStyle);
                 GUILayout.Label($"残影弹跳  {_chapter.Bounces + _currentView.EchoBounceCount}    风格分  {_chapter.Style + _currentView.StylePoints}", _labelStyle);
+                GUILayout.Label($"记忆齿轮  {_chapter.Found} / 10    试炼印记  {Convert.ToString(_chapter.Seals,2).Replace("0","").Length} / 5", _labelStyle);
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("重新挑战整章", _accentButtonStyle, GUILayout.Height(34))) StartChapter();
                 if (GUILayout.Button("返回标题", _buttonStyle, GUILayout.Height(34))) ReturnToTitle();

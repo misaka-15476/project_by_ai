@@ -516,6 +516,7 @@ namespace ChronoEcho.Core
 
     public class EnemyView
     {
+        public bool Sweeping;
         public int Poise;
         public string Id = string.Empty;
         public EnemyKind Kind;
@@ -651,6 +652,7 @@ namespace ChronoEcho.Core
         public EchoView Echo = new EchoView();
         public EchoView? Partner;
         public int Energy, FreezeTicks;
+        public bool CacheOpen, MemoryTaken;
         public IReadOnlyList<EnemyView> Enemies = Array.Empty<EnemyView>();
         public BossView? Boss;
         public IReadOnlyList<BulletView> Bullets = Array.Empty<BulletView>();

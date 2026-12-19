@@ -125,11 +125,25 @@ namespace ChronoEcho.Presentation
                 return i < level.Grid.Length && level.Grid[i] == (int)TileType.Solid;
             }
 
+            bool up = Solid(x, y - 1), down = Solid(x, y + 1);
+            bool left = Solid(x - 1, y), right = Solid(x + 1, y);
+
+            if (level.Chapter)
+            {
+                int zoneCol = Mathf.Clamp(ChapterRun.Zone(level.Id), 0, 4);
+                int row = type == TileType.Spike ? 3 : type == TileType.OneWay ? 2 : !up ? 0 : 1;
+                Sprite zoneTile = Art02.Get($"Zone_Tiles_{row}_{zoneCol}");
+                if (zoneTile != null)
+                {
+                    Sprite fallback = type == TileType.OneWay ? _art.TileOneWay
+                        : type == TileType.Spike ? _art.TileSpike : _art.TileSolid;
+                    return Choose(zoneTile, fallback);
+                }
+            }
+
             int hash = unchecked(x * 73856093 ^ y * 19349663);
             hash ^= hash >> 13;
             if (type == TileType.OneWay) return Choose(_tiles[32 + (hash & 3)], _art.TileOneWay);
-            bool up = Solid(x, y - 1), down = Solid(x, y + 1);
-            bool left = Solid(x - 1, y), right = Solid(x + 1, y);
             if (type == TileType.Spike)
                 return Choose(_tiles[40 + (down ? 0 : up ? 1 : right ? 2 : left ? 3 : 0)], _art.TileSpike);
 

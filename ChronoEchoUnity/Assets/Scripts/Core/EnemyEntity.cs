@@ -122,7 +122,7 @@ namespace ChronoEcho.Core
         public int Poise = 3;
         public int LastStrikeTick = -100;
         public bool LastEcho;
-        public bool Hammer => Id == "dojo-hammer";
+        public bool Hammer => Id == "dojo-hammer" || Id=="knight";
         public bool Drone => Id == "dojo-drone";
         public bool Dummy => Id == "dojo-dummy";
         public bool Alive = true;
@@ -132,6 +132,8 @@ namespace ChronoEcho.Core
 
         private int _stateTicks;
         private int _cooldownTicks;
+        private int _knightBeat;
+        public bool Sweeping => Id=="knight" && (_knightBeat % 2)==1;
         private int _stunTicks;
         private float _aimDirX = -1f;
         private float _aimDirY;
@@ -178,7 +180,7 @@ namespace ChronoEcho.Core
                 _cooldownTicks = 24;
             }
 
-            if (Hammer) MaxHp = 9;
+            if (Hammer) MaxHp = Id=="knight" ? 24 : 9;
             if (Drone) MaxHp = 4;
             if (Dummy) MaxHp = 6;
             if (Id == "relay") MaxHp = 5;
@@ -264,21 +266,39 @@ namespace ChronoEcho.Core
             float x = X + W/2, y = Y + H/2;
             float dx = ctx.PlayerRect.X + ctx.PlayerRect.W/2 - x;
             float dy = ctx.PlayerRect.Y + ctx.PlayerRect.H/2 - y;
-            Facing = dx > 0 ? 1 : -1;
+            // Commit the knight to its facing so a dash can expose its back.
+            if (Id!="knight" || (State != EnemyState.Charge && State != EnemyState.Recover))
+                Facing = dx > 0 ? 1 : -1;
             if (State != EnemyState.Charge)
             {
                 if (_cooldownTicks > 0) { _cooldownTicks--; if (_cooldownTicks < 95) State = EnemyState.Idle; return; }
-                if (!ctx.PlayerAlive || Math.Abs(dx) > (Hammer ? 90 : 260)) return;
+                if (!ctx.PlayerAlive || Math.Abs(dx) > (Id=="knight" ? 146 : Hammer ? 90 : 260)) return;
                 State = EnemyState.Charge;
                 _stateTicks = 0;
                 ctx.Events.Add(new GameEvent { Type = Hammer ? GameEventType.HammerWarn : GameEventType.JamLock, X=x, Y=y });
             }
-            Telegraph = ++_stateTicks / (Hammer ? 78f : 60f);
+            Telegraph = ++_stateTicks / (Sweeping ? 54f : Hammer ? 78f : 60f);
             if (Telegraph < 1) return;
             State = EnemyState.Recover;
             Telegraph = 0;
-            _cooldownTicks = 125;
+            _cooldownTicks = Id=="knight" ? (Hp<=12 ? 81 : 110) : 125;
+            if (Sweeping)
+            {
+                _knightBeat++;
+                ctx.Events.Add(new GameEvent { Type=GameEventType.HammerSlam, Id="sweep", X=x+Facing*64, Y=y });
+                return;
+            }
             ctx.Events.Add(new GameEvent { Type = Hammer ? GameEventType.HammerSlam : GameEventType.JamFire, X=x, Y=y });
+            if (Id=="knight")
+            {
+                _knightBeat++;
+                bool sweep = Hp <= 12;
+                foreach(int side in new[]{-1,1})
+                {
+                    ctx.SpawnBullet(x,y+6,side*260,0,BulletOwner.Enemy,8f);
+                    if (sweep) ctx.SpawnBullet(x,y-9,side*175,0,BulletOwner.Enemy,9f);
+                }
+            }
             if (Drone)
             {
                 float length = Math.Max(1f, (float)Math.Sqrt(dx*dx + dy*dy));
@@ -425,7 +445,7 @@ namespace ChronoEcho.Core
                 .Int(HitFlashTicks)
                 .Int(InvulnTicks)
                 .Int(_stateTicks)
-                .Int(_cooldownTicks)
+                .Int(_cooldownTicks).Int(_knightBeat)
                 .Int(_stunTicks)
                 .Float(_aimDirX)
                 .Float(_aimDirY);
@@ -436,7 +456,7 @@ namespace ChronoEcho.Core
             return new EnemyView
             {
                 Id = Id,
-                Poise = Poise,
+                Poise = Poise, Sweeping = Sweeping,
                 Kind = Kind,
                 X = X,
                 Y = Y,
@@ -527,7 +547,7 @@ namespace ChronoEcho.Core
                         _aimDirX * TurretBoltSpeed,
                         _aimDirY * TurretBoltSpeed,
                         BulletOwner.Enemy,
-                        5f);
+                        Id=="bell" ? 9f : 5f);
                     ctx.Events.Add(new GameEvent
                     {
                         Type = GameEventType.BulletFire,

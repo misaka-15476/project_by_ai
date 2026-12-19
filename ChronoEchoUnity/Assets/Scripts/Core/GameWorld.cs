@@ -136,6 +136,16 @@ namespace ChronoEcho.Core
         public readonly PlayerController Player;
         public ChronoEchoSystem Echo { get; private set; }
         public ChronoEchoSystem Partner { get; private set; } = new ChronoEchoSystem();
+        private bool _cacheOpen, _memoryTaken;
+        private int Cache => Level.Chapter ? Array.IndexOf(ChapterRun.Routes,Level.Id) : -1;
+        private RectF Cover
+        {
+            get
+            {
+                var anchor = ChapterRun.CacheAnchor(Cache);
+                return new RectF(anchor.Tx*32,anchor.Ty*32,32,64);
+            }
+        }
         public int Energy { get; private set; }
         public int FreezeTicks { get; private set; }
         private int _supportTicks, _bossCrossTick;
@@ -253,6 +263,7 @@ namespace ChronoEcho.Core
 
         public void RestartStage()
         {
+            _cacheOpen = _memoryTaken = false;
             Prng.Reset(Seed);
             StylePoints = StyleCombo = StyleDecayTicks = PeakStyleCombo = 0;
             Player.MaxHp = Challenge == ChallengeModifier.GlassCannon ? 1 : 3;
@@ -337,6 +348,11 @@ namespace ChronoEcho.Core
                 {
                     solids.Add(new SolidRect(g.X, g.Y, g.W, closedH));
                 }
+            }
+            if (Cache>=0 && !_cacheOpen)
+            {
+                var c=Cover;
+                solids.Add(new SolidRect(c.X,c.Y,c.W,c.H));
             }
             return solids;
         }
@@ -569,12 +585,28 @@ namespace ChronoEcho.Core
             {
                 var attack = events[i];
                 float range = Math.Abs(Player.X + Player.W / 2 - attack.X);
-                if (attack.Type == GameEventType.HammerSlam && range < 85 && Math.Abs(Player.Y - attack.Y) < 43 && !Player.Dodge(events))
+                if (attack.Type == GameEventType.HammerSlam && range < (attack.Id=="sweep" ? 64 : 85) && Math.Abs(Player.Y - attack.Y) < (attack.Id=="sweep" ? 30 : 43) && !Player.Dodge(events))
                     Player.Damage(2, events, Player.X - attack.X, DamageSource.Enemy);
                 if (attack.Type == GameEventType.JamFire && range < 135 && !Player.Dodge(events))
                     Player.JamTicks = 90;
             }
             ResolveSlashesAndParries(events);
+            if (_cacheOpen && !_memoryTaken && Player.Alive)
+            {
+                var c=Cover;
+                if (Physics2D.RectOverlap(Player.GetRect(),new RectF(c.X+64,c.Y+20,48,44)))
+                {
+                    _memoryTaken=true;
+                    events.Add(new GameEvent{Type=GameEventType.CrystalPickup,X=c.X+80,Y=c.Y+32});
+                }
+            }
+            // The sanctuary keeps sending reflectable rings if the sentries die early.
+            if (!frozen && Level.Chapter && Level.Id=="resonance" && ParryCount<3 &&
+                !Enemies.Exists(e=>e.Alive) && Tick%180==0)
+            {
+                int side = Player.X < Level.Width*16 ? 1 : -1;
+                SpawnBulletInternal(Player.X+side*280,Player.Y+Player.H/2,-side*240,0,BulletOwner.Enemy,9);
+            }
             if (!frozen) UpdateBullets(closedGates, events);
 
             // ---------------------------------------------------------------------
@@ -649,7 +681,10 @@ namespace ChronoEcho.Core
             bool bossCleared = Boss == null || !Boss.Alive;
             if (Level.Id == "dojo")
                 bossCleared = !Enemies.Exists(e => e.Alive && (e.Hammer || e.Drone));
-            if (Level.Id == "forge") bossCleared = !Enemies.Exists(e => e.Alive);
+            if (Level.Id == "forge" || Level.Id=="knight") bossCleared = !Enemies.Exists(e => e.Alive);
+            int trial = Level.Chapter ? Array.IndexOf(ChapterRun.Trials, Level.Id) : -1;
+            if (trial >= 0)
+                bossCleared = ChapterRun.TrialReady(trial, EchoBounceCount, ParryCount, Enemies.Exists(e=>e.Alive) ? 1 : 0);
             if (bossCleared && Physics2D.IsRectTouchingGoal(Level, Player.GetRect()))
             {
                 if (Level.Id == "dojo") events.Add(new GameEvent { Type=GameEventType.TrainingClear });
@@ -729,7 +764,7 @@ namespace ChronoEcho.Core
             Player.HashInto(h);
             Echo.HashInto(h);
             Partner.HashInto(h);
-            h.Int(Energy).Int(FreezeTicks).Bool(_latchedFreeze).Int(_supportTicks)
+            h.Bool(_cacheOpen).Bool(_memoryTaken).Int(Energy).Int(FreezeTicks).Bool(_latchedFreeze).Int(_supportTicks)
                 .Int(_bossCrossTick).Bool(_bossFromEcho).Bool(Level.Chapter);
 
             h.Int(Enemies.Count);
@@ -917,7 +952,7 @@ namespace ChronoEcho.Core
                 Player = Player.ToView(Echo.State, Echo.RecordCount),
                 Echo = Echo.ToView(),
                 Partner = Partner.State == EchoState.Active ? Partner.ToView() : null,
-                Energy = Energy, FreezeTicks = FreezeTicks,
+                Energy = Energy, FreezeTicks = FreezeTicks, CacheOpen=_cacheOpen, MemoryTaken=_memoryTaken,
                 Enemies = enemyViews,
                 Boss = Boss != null ? Boss.ToView() : null,
                 Bullets = bulletViews,
@@ -1309,6 +1344,11 @@ namespace ChronoEcho.Core
             SlashHitbox playerSlash = Player.GetSlashHitbox();
             if (playerSlash.Active)
             {
+                if (Cache>=0 && !_cacheOpen && Physics2D.RectOverlap(playerSlash.Rect,Cover))
+                {
+                    _cacheOpen=true;
+                    events.Add(new GameEvent{Type=GameEventType.ShieldBreak,X=Cover.X+16,Y=Cover.Y+32});
+                }
                 ApplySlash(
                     BulletOwner.Player,
                     playerSlash.EventId,
@@ -1449,10 +1489,15 @@ namespace ChronoEcho.Core
                 bool cross = enemy.LastEcho != fromEcho && Tick - enemy.LastStrikeTick <= 24;
                 bool heavy = strike == StrikeKind.Charged;
                 bool execute = heavy && (enemy.Hammer || enemy.Drone) && enemy.Stunned && !fromEcho;
-                int power = execute ? enemy.Hp : heavy ? 3 : strike == StrikeKind.Riposte || cross ? 2 : 1;
+                int power = execute ? (enemy.Id=="knight" ? 6 : enemy.Hp) : heavy ? 3 : strike == StrikeKind.Riposte || cross ? 2 : 1;
                 // The relay gives its partner temporary poise against light strikes.
                 bool reinforced = enemy.Id == "forge-guard" && _supportTicks > 0 && !heavy && !cross &&
                     Enemies.Exists(e => e.Id == "relay" && e.Alive);
+                if (enemy.Id=="knight" && !heavy && !cross && !enemy.Stunned && (attackerX-enemy.X-enemy.W/2)*enemy.Facing>0)
+                {
+                    events.Add(new GameEvent{Type=GameEventType.ShieldBlock,X=enemy.X,Y=enemy.Y});
+                    continue;
+                }
                 EnemyDamageResult res = enemy.Damage(power, events, attackerX, heavy || cross, fromEcho);
                 if (res.Dealt > 0)
                 {
