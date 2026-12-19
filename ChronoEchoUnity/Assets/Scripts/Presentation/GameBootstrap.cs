@@ -46,7 +46,7 @@ namespace ChronoEcho.Presentation
         private bool _pendingJump;
         private bool _pendingDash;
         private bool _pendingSlash;
-        private bool _pendingEcho, _pendingCancel;
+        private bool _pendingEcho, _pendingCancel, _pendingFreeze;
         private ChapterRun _chapter;
 
         // Cached OnGUI textures & styles
@@ -202,6 +202,7 @@ namespace ChronoEcho.Presentation
         private void StartLevelInternal(LevelData level)
         {
             if (_levelOrigin != "chapter") _chapter = null;
+            _arrival = Time.unscaledTime;
             FlushInputs();
             _binding = -1;
             _clearHandled = false;
@@ -293,7 +294,7 @@ namespace ChronoEcho.Presentation
             _pendingDash = false;
             _pendingSlash = false;
             _retry = false;
-            _pendingEcho = _pendingCancel = false;
+            _pendingEcho = _pendingCancel = _pendingFreeze = false;
         }
 
         private void Update()
@@ -325,9 +326,11 @@ namespace ChronoEcho.Presentation
             {
                 if (_chapter != null && _chapter.Advance(_currentView))
                 {
+                    SaveChapter();
                     StartLevelInternal(_chapter.BuildRoom());
                     return;
                 }
+                if (_chapter != null) { PlayerPrefs.DeleteKey(ChapterKey); PlayerPrefs.Save(); }
                 HandleStageCleared(_currentView);
             }
 
@@ -422,6 +425,7 @@ namespace ChronoEcho.Presentation
                 SlashPressed = _pendingSlash,
                 EchoPressed = _pendingEcho,
                 CancelEcho = _pendingCancel,
+                Freeze = _pendingFreeze,
                 RetryCheckpoint = _retry,
                 AttackHeld = _attackHeld,
                 AimX = aimX,
@@ -433,7 +437,7 @@ namespace ChronoEcho.Presentation
             _pendingDash = false;
             _pendingSlash = false;
             _retry = false;
-            _pendingEcho = _pendingCancel = false;
+            _pendingEcho = _pendingCancel = _pendingFreeze = false;
             return frame;
         }
 
@@ -500,6 +504,8 @@ namespace ChronoEcho.Presentation
 
             if (mode == GameMode.Title)
             {
+                if (KeyDown(Key.B)) { PracticeBoss(); return; }
+                if (KeyDown(Key.N) || pad?.leftShoulder.wasPressedThisFrame == true) { ContinueChapter(); return; }
                 if (KeyDown(Key.T) || pad?.buttonNorth.wasPressedThisFrame == true) { StartTraining(); return; }
                 if (KeyDown(Key.P) || pad?.buttonWest.wasPressedThisFrame == true) { StartSelectedBuiltinStage(); return; }
                 int digit = GetPressedStageDigit();
@@ -567,6 +573,7 @@ namespace ChronoEcho.Presentation
             _pendingDash |= Down(_keys[1]) || Down(Key.RightShift) || Down(Key.L) || Down(Key.X) || pad?.buttonEast.wasPressedThisFrame == true;
             _pendingSlash |= Down(_keys[2]) || Down(Key.C) || pad?.buttonWest.wasPressedThisFrame == true ||
                 click;
+            _pendingFreeze |= Down(Key.F) || pad?.rightShoulder.wasPressedThisFrame == true;
             _pendingCancel |= Down(Key.V) || pad?.leftShoulder.wasPressedThisFrame == true;
             _pendingEcho |= Down(_keys[3]) || Down(Key.U) || Down(Key.Q) || pad?.buttonNorth.wasPressedThisFrame == true;
         }
@@ -692,10 +699,38 @@ namespace ChronoEcho.Presentation
             }
         }
 
+        private const string ChapterKey = "CE.v04.chapter";
+        private float _arrival;
+        private void SaveChapter()
+        {
+            PlayerPrefs.SetString(ChapterKey, JsonUtility.ToJson(_chapter));
+            PlayerPrefs.Save();
+        }
+
+        private void ContinueChapter()
+        {
+            if (!PlayerPrefs.HasKey(ChapterKey)) return;
+            ChapterRun saved;
+            try { saved = JsonUtility.FromJson<ChapterRun>(PlayerPrefs.GetString(ChapterKey)); }
+            catch (ArgumentException) { saved = null; }
+            if (saved == null || !saved.Valid) { PlayerPrefs.DeleteKey(ChapterKey); return; }
+            _chapter = saved;
+            _selectedChallenge = saved.Challenge;
+            _levelOrigin = "chapter";
+            StartLevelInternal(saved.BuildRoom());
+        }
+
+        private void PracticeBoss()
+        {
+            _levelOrigin = "practice";
+            StartLevelInternal(new ChapterRun { Index=4 }.BuildRoom());
+        }
+
         private void StartChapter()
         {
             _levelOrigin = "chapter";
-            _chapter = new ChapterRun();
+            _chapter = new ChapterRun { Challenge = _selectedChallenge };
+            SaveChapter();
             StartLevelInternal(_chapter.BuildRoom());
         }
 
@@ -855,7 +890,7 @@ namespace ChronoEcho.Presentation
             GUILayout.BeginArea(new Rect(box.x + 18f, box.y + 16f, box.width - 36f, box.height - 32f));
 
             GUILayout.Label("CHRONO-ECHO // 时序回响", _titleStyle);
-            GUILayout.Label("第一章 · 逆钟之城    /    五区连续挑战    ·    1–5 选择练习区，P 开始练习", _subtitleStyle);
+            GUILayout.Label("第一章 · 逆钟之城   /   五区七室     1–5 单区选择    B 首领练习    N 继续章节", _subtitleStyle);
             GUILayout.Space(14f);
 
             // Built-in stage cards
@@ -915,10 +950,11 @@ namespace ChronoEcho.Presentation
 
             GUILayout.BeginHorizontal();
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("第一章  [Enter / Space]", _accentButtonStyle, GUILayout.Width(260f), GUILayout.Height(40f)))
+            if (GUILayout.Button("第一章  [Enter / Space]", _accentButtonStyle, GUILayout.Width(210f), GUILayout.Height(40f)))
             {
                 StartChapter();
             }
+            if (PlayerPrefs.HasKey(ChapterKey) && GUILayout.Button("继续 [N]", _buttonStyle, GUILayout.Width(100), GUILayout.Height(40))) ContinueChapter();
             if (GUILayout.Button("单区练习 [P]", _buttonStyle, GUILayout.Width(134), GUILayout.Height(40))) StartSelectedBuiltinStage();
             GUILayout.Space(12f);
             if (GUILayout.Button(_showXRay ? "关闭透视 [F2]" : "技术透视 [F2]", _buttonStyle, GUILayout.Width(130f), GUILayout.Height(40f)))
@@ -1067,6 +1103,16 @@ namespace ChronoEcho.Presentation
             }
             GUI.Label(new Rect(430, 4, 224, 26), echo, _headerStyle);
             GUI.DrawTexture(new Rect(432, 32, 178, 7), Art02.Tex("HUD_2_1"));
+            if (_currentView.Level.Chapter || _currentView.Level.Id == "dojo")
+            {
+            int charge = _currentView.Energy / 6;
+            bool frozen = _currentView.FreezeTicks > 0;
+            GUI.DrawTexture(new Rect(16,48,24,24), Art02.Tex(_currentView.Partner != null ? "Chrono_Status_0_5" : "Chrono_Status_0_2"));
+            GUI.Label(new Rect(44,46,310,28), (frozen ? $"冻结 {_currentView.FreezeTicks/120f:F1}s" : $"F 冻结 {charge}%") +
+                (_currentView.Partner != null ? "  双影 · V 清除" : ""), _labelStyle);
+            if (_chapter != null && Time.unscaledTime - _arrival < .65f)
+                GUI.DrawTexture(new Rect(width-92,54,66,66), Art02.Tex("Chapter_Gate_1_" + Mathf.Clamp((int)((Time.unscaledTime-_arrival)*10),0,5)));
+            }
             if (ratio > 0) GUI.DrawTexture(new Rect(432, 32, 178 * Mathf.Clamp01(ratio), 7), Art02.Tex("HUD_2_2"));
             GUI.Label(new Rect(654, 10, 110, 28), $"{_currentView.ElapsedSec + (_chapter?.Seconds ?? 0):F2} 秒", _labelStyle);
             GUI.Label(new Rect(758, 10, 142, 28), $"弹反 {_currentView.ParryCount + (_chapter?.Parries ?? 0)}   死亡 {_currentView.DeathCount + (_chapter?.Deaths ?? 0)}", _labelStyle);
@@ -1282,7 +1328,7 @@ namespace ChronoEcho.Presentation
                 GUILayout.Label("挑战成绩不计入标准纪录", _monoStyle);
             if (_levelOrigin == "builtin" && _selectedStageIndex == BuiltinLevels.BuiltinStages.Count - 1)
                 GUILayout.Label("时序试炼完成 · 返回标题可挑战其他模式", _headerStyle);
-            if (_levelOrigin != "builtin")
+            if (_levelOrigin == "custom" || _levelOrigin == "editor")
             {
                 GUILayout.Space(4f);
                 GUILayout.Label("注: 自定义/编辑器关卡成绩已隔离，不计入官方纪录 (P0-01)。", _monoStyle);

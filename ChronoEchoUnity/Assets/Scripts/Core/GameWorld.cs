@@ -134,7 +134,23 @@ namespace ChronoEcho.Core
         public readonly uint Seed;
         public readonly Mulberry32 Prng;
         public readonly PlayerController Player;
-        public readonly ChronoEchoSystem Echo;
+        public ChronoEchoSystem Echo { get; private set; }
+        public ChronoEchoSystem Partner { get; private set; } = new ChronoEchoSystem();
+        public int Energy { get; private set; }
+        public int FreezeTicks { get; private set; }
+        private int _supportTicks, _bossCrossTick;
+        private bool _bossFromEcho;
+        private ChronoEchoSystem? _attackingEcho;
+        private ChronoEchoSystem Attacker => _attackingEcho ?? Echo;
+        private void ResetTime()
+        {
+            Echo.Reset();
+            Partner.Reset();
+            Energy = 600;
+            FreezeTicks = _supportTicks = 0;
+            _bossCrossTick = -100;
+            _bossFromEcho = false;
+        }
         public readonly ObjectPool<BulletEntity> Bullets;
 
         public List<EnemyEntity> Enemies = new List<EnemyEntity>();
@@ -187,7 +203,7 @@ namespace ChronoEcho.Core
         private bool _latchedJump;
         private bool _latchedDash;
         private bool _latchedSlash;
-        private bool _latchedEcho, _latchedCancel;
+        private bool _latchedEcho, _latchedCancel, _latchedFreeze;
         private float _latchedDashDirX;
         private float _latchedDashDirY;
         private bool _hasLatchedDashDir;
@@ -215,6 +231,7 @@ namespace ChronoEcho.Core
             Challenge = challenge;
             Player = new PlayerController(startPos.X, startPos.Y, challenge);
             Echo = new ChronoEchoSystem();
+            ResetTime();
             Bullets = new ObjectPool<BulletEntity>(
                 CreateBlankBullet,
                 ResetBullet,
@@ -264,7 +281,7 @@ namespace ChronoEcho.Core
             _respawnY = startPos.Y;
 
             Player.Reset(startPos.X, startPos.Y);
-            Echo.Reset();
+            ResetTime();
             RebuildWorldEntities();
         }
 
@@ -277,7 +294,7 @@ namespace ChronoEcho.Core
             _lastPlayerSlashEventId = 0;
             ClearLatchedInputs();
 
-            Echo.Reset();
+            ResetTime();
             Bullets.ReleaseAll();
 
             List<SolidRect> closedGates = GetClosedGateSolids();
@@ -305,7 +322,7 @@ namespace ChronoEcho.Core
             // Reset boss cleanly on checkpoint respawn so boss arena is fair
             if (Level.Boss != null)
             {
-                Boss = new BossArchon(Level.Boss);
+                Boss = new BossArchon(Level.Boss) { Enhanced = Level.Chapter };
             }
         }
 
@@ -388,7 +405,7 @@ namespace ChronoEcho.Core
             }
 
             // Merge any edge inputs latched during hitstop or slow-mo skipped ticks
-            bool hasLatched = _latchedJump || _latchedDash || _latchedSlash || _latchedEcho || _latchedCancel;
+            bool hasLatched = _latchedJump || _latchedDash || _latchedSlash || _latchedEcho || _latchedCancel || _latchedFreeze;
             bool useLatchedDashDir = !input.DashPressed && _latchedDash && _hasLatchedDashDir;
             bool useLatchedSlashDir = !input.SlashPressed && _latchedSlash && _hasLatchedSlashDir;
             bool useLatchedSlashAim = !input.SlashPressed && _latchedSlash && _hasLatchedAim;
@@ -405,6 +422,7 @@ namespace ChronoEcho.Core
                     SlashPressed = input.SlashPressed || _latchedSlash,
                     EchoPressed = input.EchoPressed || _latchedEcho,
                     CancelEcho = input.CancelEcho || _latchedCancel,
+                    Freeze = input.Freeze || _latchedFreeze,
                     AttackHeld = input.AttackHeld,
                     AimX = useLatchedSlashAim ? _latchedAimX : input.AimX,
                     AimY = useLatchedSlashAim ? _latchedAimY : input.AimY,
@@ -431,9 +449,22 @@ namespace ChronoEcho.Core
             // ---------------------------------------------------------------------
             // 1. Player input, physics, Chrono-Echo record/playback, Echo head-bounce
             // ---------------------------------------------------------------------
-            if (effectiveInput.CancelEcho) Echo.Reset(events);
+            if ((Level.Chapter || Level.Id == "dojo") && effectiveInput.Freeze && Energy == 600 && Player.JamTicks == 0 && Player.Alive)
+            {
+                FreezeTicks = 120;
+                Energy = 0;
+            }
+            bool frozen = FreezeTicks > 0;
+            if (frozen) FreezeTicks--;
+            else Energy = Math.Min(600, Energy+1);
+            if (effectiveInput.CancelEcho) { Echo.Reset(events); Partner.Reset(events); }
             else if (effectiveInput.EchoPressed && Player.JamTicks == 0)
             {
+                if (Echo.State == EchoState.Active && (Level.Chapter || Level.Id == "dojo"))
+                {
+                    Partner.Reset(events);
+                    (Partner, Echo) = (Echo, Partner);
+                }
                 Echo.HandleToggle(Player, events);
             }
 
@@ -448,8 +479,9 @@ namespace ChronoEcho.Core
 
             Echo.RecordFrame(Player, events);
             Echo.StepPlayback(events);
+            Partner.StepPlayback(events);
 
-            if (Echo.CheckHeadBounce(Player, events))
+            if (Echo.CheckHeadBounce(Player, events) || Partner.CheckHeadBounce(Player, events))
             {
                 EchoBounceCount++;
             }
@@ -479,10 +511,38 @@ namespace ChronoEcho.Core
 
             for (int i = 0; i < Enemies.Count; i++)
             {
-                Enemies[i].Update(enemyCtx);
+                var enemy = Enemies[i];
+                if (frozen)
+                {
+                    enemy.PrevX = enemy.X;
+                    enemy.PrevY = enemy.Y;
+                    if (enemy.InvulnTicks > 0) enemy.InvulnTicks--;
+                    if (enemy.HitFlashTicks > 0) enemy.HitFlashTicks--;
+                    continue;
+                }
+                // Limit simultaneous windups in the chapter, without interrupting recovery.
+                enemyCtx.PlayerAlive = Player.Alive;
+                if (Level.Chapter && enemy.State == EnemyState.Idle)
+                {
+                    int threats = 0;
+                    foreach (var other in Enemies)
+                        if (other.Alive && other.Telegraph > 0) threats++;
+                    enemyCtx.PlayerAlive &= threats < 2 && Math.Abs(enemy.X - Player.X) < 390;
+                }
+                enemy.Update(enemyCtx);
+                if (enemy.Id == "relay" && enemy.Alive && enemy.Telegraph > .75f)
+                    _supportTicks = 120;
             }
 
-            if (Boss != null)
+            if (!frozen && _supportTicks > 0) _supportTicks--;
+            if (frozen && Boss != null)
+            {
+                Boss.PrevX = Boss.X;
+                Boss.PrevY = Boss.Y;
+                if (Boss.InvulnTicks > 0) Boss.InvulnTicks--;
+                if (Boss.HitFlashTicks > 0) Boss.HitFlashTicks--;
+            }
+            if (!frozen && Boss != null)
             {
                 Boss.Update(new BossUpdateContext
                 {
@@ -515,7 +575,7 @@ namespace ChronoEcho.Core
                     Player.JamTicks = 90;
             }
             ResolveSlashesAndParries(events);
-            UpdateBullets(closedGates, events);
+            if (!frozen) UpdateBullets(closedGates, events);
 
             // ---------------------------------------------------------------------
             // 4. Hazards: spikes, out-of-world pit, enemy/boss contact
@@ -538,7 +598,7 @@ namespace ChronoEcho.Core
                     for (int i = 0; i < Enemies.Count; i++)
                     {
                         EnemyEntity enemy = Enemies[i];
-                        if (!enemy.IsHazardousContact())
+                        if (frozen || !enemy.IsHazardousContact())
                         {
                             continue;
                         }
@@ -553,7 +613,7 @@ namespace ChronoEcho.Core
                         }
                     }
 
-                    if (!tookContact && Boss != null && Boss.IsHazardousContact())
+                    if (!frozen && !tookContact && Boss != null && Boss.IsHazardousContact())
                     {
                         RectF bRect = Boss.GetRect();
                         if (Physics2D.RectOverlap(latestPlayerRect, bRect))
@@ -577,6 +637,7 @@ namespace ChronoEcho.Core
                 {
                     DeathCount++;
                     Echo.Reset(events);
+                    Partner.Reset(events);
                     _respawnDelayTicks = RespawnDelayTicksMax;
                 }
                 return events;
@@ -588,6 +649,7 @@ namespace ChronoEcho.Core
             bool bossCleared = Boss == null || !Boss.Alive;
             if (Level.Id == "dojo")
                 bossCleared = !Enemies.Exists(e => e.Alive && (e.Hammer || e.Drone));
+            if (Level.Id == "forge") bossCleared = !Enemies.Exists(e => e.Alive);
             if (bossCleared && Physics2D.IsRectTouchingGoal(Level, Player.GetRect()))
             {
                 if (Level.Id == "dojo") events.Add(new GameEvent { Type=GameEventType.TrainingClear });
@@ -666,6 +728,9 @@ namespace ChronoEcho.Core
 
             Player.HashInto(h);
             Echo.HashInto(h);
+            Partner.HashInto(h);
+            h.Int(Energy).Int(FreezeTicks).Bool(_latchedFreeze).Int(_supportTicks)
+                .Int(_bossCrossTick).Bool(_bossFromEcho).Bool(Level.Chapter);
 
             h.Int(Enemies.Count);
             for (int i = 0; i < Enemies.Count; i++)
@@ -851,6 +916,8 @@ namespace ChronoEcho.Core
                 EnemiesKilled = EnemiesKilled,
                 Player = Player.ToView(Echo.State, Echo.RecordCount),
                 Echo = Echo.ToView(),
+                Partner = Partner.State == EchoState.Active ? Partner.ToView() : null,
+                Energy = Energy, FreezeTicks = FreezeTicks,
                 Enemies = enemyViews,
                 Boss = Boss != null ? Boss.ToView() : null,
                 Bullets = bulletViews,
@@ -910,7 +977,7 @@ namespace ChronoEcho.Core
                 }
             }
 
-            Boss = Level.Boss != null ? new BossArchon(Level.Boss) : null;
+            Boss = Level.Boss != null ? new BossArchon(Level.Boss) { Enhanced = Level.Chapter } : null;
 
             _plates.Clear();
             if (Level.Plates != null)
@@ -977,6 +1044,7 @@ namespace ChronoEcho.Core
         {
             Player.PrevX = Player.X;
             Player.PrevY = Player.Y;
+            Partner.PrevX = Partner.X; Partner.PrevY = Partner.Y;
             Echo.PrevX = Echo.X;
             Echo.PrevY = Echo.Y;
             for (int i = 0; i < Enemies.Count; i++)
@@ -1038,7 +1106,8 @@ namespace ChronoEcho.Core
                 RectF sensor = new RectF(plate.X, plate.Y - 8f, plate.W, plate.H + 10f);
                 bool nowPressed =
                     (Player.Alive && Physics2D.RectOverlap(pRect, sensor)) ||
-                    (echoActive && Physics2D.RectOverlap(eRect, sensor));
+                    (echoActive && Physics2D.RectOverlap(eRect, sensor)) ||
+                    (Partner.State == EchoState.Active && Physics2D.RectOverlap(Partner.GetRect(), sensor));
 
                 if (nowPressed != plate.Pressed)
                 {
@@ -1192,7 +1261,7 @@ namespace ChronoEcho.Core
             _latchedJump = false;
             _latchedDash = false;
             _latchedSlash = false;
-            _latchedEcho = _latchedCancel = false;
+            _latchedEcho = _latchedCancel = _latchedFreeze = false;
             _latchedDashDirX = 0f;
             _latchedDashDirY = 0f;
             _hasLatchedDashDir = false;
@@ -1228,6 +1297,7 @@ namespace ChronoEcho.Core
                 _hasLatchedAim = true;
             }
             _latchedCancel |= input.CancelEcho;
+            _latchedFreeze |= input.Freeze;
             if (input.EchoPressed)
             {
                 _latchedEcho = true;
@@ -1249,17 +1319,25 @@ namespace ChronoEcho.Core
                     events);
             }
 
-            EchoSlashHitbox echoSlash = Echo.GetSlashHitbox();
+            ResolveEcho(Echo, events);
+            ResolveEcho(Partner, events);
+        }
+
+        private void ResolveEcho(ChronoEchoSystem source, List<GameEvent> events)
+        {
+            EchoSlashHitbox echoSlash = source.GetSlashHitbox();
             if (echoSlash.Active)
             {
+                _attackingEcho = source;
                 ApplySlash(
                     BulletOwner.Echo,
                     echoSlash.EventId,
                     echoSlash.Rect,
                     echoSlash.DirX,
                     echoSlash.DirY,
-                    Echo.X + Echo.W * 0.5f,
+                    source.X + source.W * 0.5f,
                     events);
+                _attackingEcho = null;
             }
         }
 
@@ -1269,7 +1347,7 @@ namespace ChronoEcho.Core
             {
                 return !_playerSlashHits.Contains(MakeSlashKey(eventId, targetKey));
             }
-            return Echo.CanHitTarget(eventId, targetKey);
+            return Attacker.CanHitTarget(eventId, targetKey);
         }
 
         private void MarkSlashHit(BulletOwner owner, int eventId, string targetKey)
@@ -1280,7 +1358,7 @@ namespace ChronoEcho.Core
             }
             else
             {
-                Echo.MarkTargetHit(eventId, targetKey);
+                Attacker.MarkTargetHit(eventId, targetKey);
             }
         }
 
@@ -1366,12 +1444,15 @@ namespace ChronoEcho.Core
                 }
                 MarkSlashHit(owner, eventId, key);
 
-                StrikeKind strike = owner == BulletOwner.Echo ? Echo.Strike : Player.Strike;
+                StrikeKind strike = owner == BulletOwner.Echo ? Attacker.Strike : Player.Strike;
                 bool fromEcho = owner == BulletOwner.Echo;
                 bool cross = enemy.LastEcho != fromEcho && Tick - enemy.LastStrikeTick <= 24;
                 bool heavy = strike == StrikeKind.Charged;
                 bool execute = heavy && (enemy.Hammer || enemy.Drone) && enemy.Stunned && !fromEcho;
                 int power = execute ? enemy.Hp : heavy ? 3 : strike == StrikeKind.Riposte || cross ? 2 : 1;
+                // The relay gives its partner temporary poise against light strikes.
+                bool reinforced = enemy.Id == "forge-guard" && _supportTicks > 0 && !heavy && !cross &&
+                    Enemies.Exists(e => e.Id == "relay" && e.Alive);
                 EnemyDamageResult res = enemy.Damage(power, events, attackerX, heavy || cross, fromEcho);
                 if (res.Dealt > 0)
                 {
@@ -1386,7 +1467,7 @@ namespace ChronoEcho.Core
                         enemy.Poise -= heavy ? 3 : strike == StrikeKind.Finisher ? 2 : 1;
                         if (enemy.Poise <= 0) { enemy.BreakPoise(); Signal(GameEventType.PoiseBreak); }
                     }
-                    enemy.ApplyImpact(strike, attackerX);
+                    if (!reinforced) enemy.ApplyImpact(strike, attackerX);
                     if (owner == BulletOwner.Player) Player.OnStrikeDamage();
                 }
                 if (res.Blocked && owner == BulletOwner.Player && res.KnockbackDir != 0)
@@ -1414,7 +1495,7 @@ namespace ChronoEcho.Core
 
                     if (Boss.IsLanceLunging())
                     {
-                        if ((owner == BulletOwner.Echo ? Echo.CanCounterLance : Player.CanCounterLance) && Boss.ParryLance(events))
+                        if ((owner == BulletOwner.Echo ? Attacker.CanCounterLance : Player.CanCounterLance) && Boss.ParryLance(events))
                         {
                             ParryCount++;
                             HitstopTicks = Math.Max(HitstopTicks, GameConstants.HitstopParryTicks);
@@ -1434,9 +1515,16 @@ namespace ChronoEcho.Core
                     }
                     else
                     {
-                        var bossStrike = owner == BulletOwner.Player ? Player.Strike : Echo.Strike;
+                        var bossStrike = owner == BulletOwner.Player ? Player.Strike : Attacker.Strike;
                         int damage = bossStrike == StrikeKind.Charged ? 3 : bossStrike == StrikeKind.Riposte ? 2 : 1;
-                        BossDamageResult res = Boss.Damage(damage, attackerX, false, events);
+                        bool spectral = owner == BulletOwner.Echo;
+                        bool sync = Level.Chapter && spectral != _bossFromEcho && Tick - _bossCrossTick <= 24;
+                        BossDamageResult res = Boss.Damage(sync ? damage + 1 : damage, attackerX, sync, events);
+                        if (res.Dealt > 0 || res.Blocked)
+                        {
+                            _bossCrossTick = Tick;
+                            _bossFromEcho = spectral;
+                        }
                         if (res.Dealt > 0 && owner == BulletOwner.Player) Player.OnStrikeDamage();
                         if (res.Blocked && owner == BulletOwner.Player && res.KnockbackDir != 0)
                         {

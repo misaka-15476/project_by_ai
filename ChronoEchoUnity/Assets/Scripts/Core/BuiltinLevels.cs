@@ -4,20 +4,55 @@ using System.Collections.Generic;
 
 namespace ChronoEcho.Core
 {
+    [Serializable]
     public sealed class ChapterRun
     {
         private static readonly int[] Order = { 0, 1, 2, 4, 3 };
-        public int Index { get; private set; }
+        public int Index;
+        public bool Annex;
+        public ChallengeModifier Challenge;
+        public bool Valid => Index >= 0 && Index < Count && (!Annex || Index == 1 || Index == 2)
+            && Seconds >= 0 && !float.IsInfinity(Seconds) && Deaths >= 0 && Parries >= 0
+            && Bounces >= 0 && Style >= 0 && Enum.IsDefined(typeof(ChallengeModifier), Challenge);
+        private string RoomId => Annex ? (Index == 1 ? "sync" : "forge") : BuiltinLevels.BuiltinStages[Order[Index]].Id;
         public int Count => Order.Length;
-        public float Seconds { get; private set; }
-        public int Deaths { get; private set; }
-        public int Parries { get; private set; }
-        public int Bounces { get; private set; }
-        public int Style { get; private set; }
+        public float Seconds;
+        public int Deaths;
+        public int Parries;
+        public int Bounces;
+        public int Style;
 
         public LevelData BuildRoom()
         {
+            if (Annex)
+            {
+                var hall = BuiltinLevels.CreateBlankEditableLevel();
+                hall.Chapter = true;
+                hall.Id = RoomId;
+                if (Index == 1)
+                {
+                    hall.Name = "双生锁室";
+                    for (int i=0; i<2; i++)
+                    {
+                        string id = "pad" + i;
+                        hall.Plates.Add(new PlateDef { Id=id, Tx=6+5*i, Ty=11, WidthTiles=3 });
+                        hall.Gates.Add(new GateDef { Id="door"+i, PlateId=id, Tx=15+i, Ty=1, HeightTiles=11 });
+                    }
+                    hall.Hints.Add(new HintDef { Tx=7, Ty=11, Text="两块板上各站定短录再释放 · 两道残影同时留住门" });
+                    hall.Hints.Add(new HintDef { Tx=14, Ty=11, Text="闪过双门 · V 清除两道残影再试" });
+                }
+                else
+                {
+                    hall.Name = "中继熔炉";
+                    hall.Enemies.Add(new EnemyDef { Id="relay", Kind=EnemyKind.Turret, Tx=18, Ty=11, Facing=-1 });
+                    hall.Enemies.Add(new EnemyDef { Id="forge-guard", Kind=EnemyKind.Stalker, Tx=13, Ty=11, Facing=-1 });
+                    hall.Hints.Add(new HintDef { Tx=6, Ty=11, Text="蓄满按 F 冻结敌人 · 击破中继灯解除强化" });
+                    hall.Hints.Add(new HintDef { Tx=19, Ty=11, Text="消灭两名守卫后出口开放" });
+                }
+                return hall;
+            }
             var room = BuiltinLevels.BuiltinStages[Order[Index]].Clone();
+            room.Chapter = true;
             if (Index == 2)
                 room.Enemies.Add(new EnemyDef { Id="dojo-hammer", Kind=EnemyKind.Stalker, Tx=25, Ty=14, Facing=-1 });
             if (Index == 3)
@@ -28,13 +63,14 @@ namespace ChronoEcho.Core
         public bool Advance(WorldView cleared)
         {
             if (!cleared.Cleared || Index + 1 >= Count ||
-                cleared.Level.Id != BuiltinLevels.BuiltinStages[Order[Index]].Id) return false;
+                cleared.Level.Id != RoomId) return false;
             Seconds += cleared.ElapsedSec;
             Deaths += cleared.DeathCount;
             Parries += cleared.ParryCount;
             Bounces += cleared.EchoBounceCount;
             Style += cleared.StylePoints;
-            Index++;
+            if (!Annex && (Index == 1 || Index == 2)) Annex = true;
+            else { Annex = false; Index++; }
             return true;
         }
     }

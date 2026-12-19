@@ -23,16 +23,67 @@ namespace ChronoEcho.Tests
         }
 
         [Test]
+        public void FreezeConsumesEnergyAndDoesNotLeakIntoPractice()
+        {
+            var w = new GameWorld(new ChapterRun().BuildRoom());
+            var f = InputFrame.CreateEmpty(0);
+            f.Freeze = true;
+            w.Step(f);
+            Assert.That(w.Energy, Is.Zero);
+            for (int i=1;i<120;i++) Step(w);
+            Assert.That(w.FreezeTicks, Is.Zero);
+            Step(w);
+            Assert.That(w.Energy, Is.EqualTo(1));
+            w.RespawnAtCheckpoint();
+            Assert.That(w.Energy, Is.EqualTo(600));
+            var practice = Start();
+            practice.Step(f);
+            Assert.That(practice.FreezeTicks, Is.Zero);
+        }
+
+        [Test]
+        public void TwoEchoesClearTogetherAndResetOnDeath()
+        {
+            var w = new GameWorld(new ChapterRun().BuildRoom());
+            for (int n=0;n<2;n++)
+            {
+                var toggle = InputFrame.CreateEmpty(w.Tick);
+                toggle.EchoPressed = true;
+                w.Step(toggle);
+                for(int i=0;i<12;i++) Step(w);
+                w.Step(toggle);
+                Step(w);
+            }
+            Assert.That(w.Echo.State, Is.EqualTo(EchoState.Active));
+            Assert.That(w.Partner.State, Is.EqualTo(EchoState.Active));
+            var cancel = InputFrame.CreateEmpty(w.Tick);
+            cancel.CancelEcho = true;
+            w.Step(cancel);
+            Assert.That(w.Partner.State, Is.EqualTo(EchoState.Idle));
+            Assert.That(w.Echo.State, Is.EqualTo(EchoState.Idle));
+            w.RespawnAtCheckpoint();
+            Assert.That(w.ToWorldView().Partner, Is.Null);
+        }
+
+        [Test]
+        public void RejectInvalidChapterProgress()
+        {
+            Assert.That(new ChapterRun { Index=5 }.Valid, Is.False);
+            Assert.That(new ChapterRun { Index=4, Annex=true }.Valid, Is.False);
+            Assert.That(new ChapterRun { Index=2, Annex=true }.Valid, Is.True);
+        }
+
+        [Test]
         public void ChapterRoute()
         {
             var chapter = new ChapterRun();
             float elapsed = 0;
-            foreach (int stage in new[] {1, 2, 3, 5, 4})
+            foreach (string stage in new[] {"stage-1","stage-2","sync","stage-3","forge","stage-5","stage-4"})
             {
                 var room = chapter.BuildRoom();
-                Assert.That(room.Id, Is.EqualTo("stage-" + stage));
+                Assert.That(room.Id, Is.EqualTo(stage));
                 var w = new GameWorld(room);
-                var file = stage == 4 ? "route4_v02.txt" : $"route{stage}.txt";
+                var file = stage == "stage-1" || stage == "stage-2" ? $"route{stage[6]}.txt" : $"route_{stage}.txt";
                 foreach (var row in System.IO.File.ReadLines(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "Routes", file)))
                 {
                     var data = row.Split(',');
@@ -44,20 +95,14 @@ namespace ChronoEcho.Tests
                     input.DashPressed = data[3] == "1";
                     input.SlashPressed = data[4] == "1";
                     input.EchoPressed = data[5] == "1";
+                    input.Freeze = data.Length > 6 && data[6] == "1";
                     w.Step(input);
                     if (w.Cleared) break;
-                }
-                // The added jammer can delay the final approach to the corridor exit.
-                for (int i = 0; stage == 5 && !w.Cleared && i < 60; i++)
-                {
-                    var run = InputFrame.CreateEmpty(w.Tick);
-                    run.MoveX = 1;
-                    w.Step(run);
                 }
                 Assert.That(w.Cleared, Is.True, $"stage {stage}, x={w.Player.X}, deaths={w.DeathCount}");
                 Assert.That(chapter.Seconds, Is.EqualTo(elapsed));
                 elapsed += w.ElapsedSec;
-                Assert.That(chapter.Advance(w.ToWorldView()), Is.EqualTo(stage != 4));
+                Assert.That(chapter.Advance(w.ToWorldView()), Is.EqualTo(stage != "stage-4"));
                 Assert.That(chapter.Advance(w.ToWorldView()), Is.False);
             }
         }

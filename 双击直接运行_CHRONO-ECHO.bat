@@ -2,8 +2,8 @@
 setlocal
 cd /d "%~dp0"
 for /d %%D in ("%~dp0CHRONO-ECHO_Unity*") do (
-  if exist "%%D\v0.3\CHRONO-ECHO.exe" (
-    start "" "%%D\v0.3\CHRONO-ECHO.exe" -screen-width 1280 -screen-height 720 -screen-fullscreen 0
+  if exist "%%D\v0.4\CHRONO-ECHO.exe" (
+    start "" "%%D\v0.4\CHRONO-ECHO.exe" -screen-width 1280 -screen-height 720 -screen-fullscreen 0
     exit /b 0
   )
   if exist "%%D\CHRONO-ECHO.exe" (

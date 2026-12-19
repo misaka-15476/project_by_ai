@@ -96,6 +96,7 @@ namespace ChronoEcho.Core
                 SlashPressed = input.SlashPressed,
                 EchoPressed = input.EchoPressed,
                 CancelEcho = input.CancelEcho,
+                Freeze = input.Freeze,
                 RetryCheckpoint = input.RetryCheckpoint,
                 AttackHeld = input.AttackHeld,
                 AimX = input.AimX,

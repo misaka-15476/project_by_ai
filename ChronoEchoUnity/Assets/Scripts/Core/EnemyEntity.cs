@@ -181,6 +181,8 @@ namespace ChronoEcho.Core
             if (Hammer) MaxHp = 9;
             if (Drone) MaxHp = 4;
             if (Dummy) MaxHp = 6;
+            if (Id == "relay") MaxHp = 5;
+            if (Id == "forge-guard") MaxHp = 5;
             Hp = MaxHp;
             PrevX = X;
             PrevY = Y;

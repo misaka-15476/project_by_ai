@@ -143,7 +143,8 @@ namespace ChronoEcho.Presentation
             }
             string name = view.Mode == GameMode.Title ? "Echoes_of_Tomorrow"
                 : view.Level.Id == "dojo" ? "Clockwork_Dojo"
-                : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Protocol_Collapse" : "ARCHON_0")
+                : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Archon_Overdrive" : "ARCHON_0")
+                : view.Level.Chapter ? (view.Level.Id == "stage-1" || view.Level.Id == "stage-2" || view.Level.Id == "sync" ? "City_In_Reverse" : "Furnace_Pursuit")
                 : _combatUntil > view.ElapsedSec ? "Temporal_Rush" : "Broken_Clockwork";
             if (_music.clip != null && !_music.isPlaying) _music.UnPause();
             _fade = Mathf.MoveTowards(_fade, name == _trackName ? 1f : 0f, Time.unscaledDeltaTime * 4f);

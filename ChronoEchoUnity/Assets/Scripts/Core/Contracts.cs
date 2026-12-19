@@ -146,7 +146,7 @@ namespace ChronoEcho.Core
         public bool JumpPressed;
         public bool DashPressed;
         public bool SlashPressed;
-        public bool EchoPressed, CancelEcho;
+        public bool EchoPressed, CancelEcho, Freeze;
         public bool RetryCheckpoint;
         public bool AttackHeld;
         public float AimX;
@@ -249,6 +249,7 @@ namespace ChronoEcho.Core
     [Serializable]
     public class LevelData
     {
+        public bool Chapter { get; internal set; }
         public int Version = 1;
         public string Id = string.Empty;
         public string Name = string.Empty;
@@ -382,6 +383,7 @@ namespace ChronoEcho.Core
             return new LevelData
             {
                 Version = Version,
+                Chapter = Chapter,
                 Id = Id,
                 Name = Name,
                 Subtitle = Subtitle,
@@ -647,6 +649,8 @@ namespace ChronoEcho.Core
         public int EnemiesKilled;
         public PlayerView Player = new PlayerView();
         public EchoView Echo = new EchoView();
+        public EchoView? Partner;
+        public int Energy, FreezeTicks;
         public IReadOnlyList<EnemyView> Enemies = Array.Empty<EnemyView>();
         public BossView? Boss;
         public IReadOnlyList<BulletView> Bullets = Array.Empty<BulletView>();

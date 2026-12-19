@@ -130,6 +130,7 @@ namespace ChronoEcho.Core
         public int Facing = -1;
         public int Hp = BossMaxHp;
         public int Phase = 1;
+        public bool Enhanced;
         public BossState State = BossState.Intro;
         public float Telegraph;
         public bool ShieldActive;
@@ -262,7 +263,7 @@ namespace ChronoEcho.Core
                     Vx = 0f;
                 }
                 Telegraph = 0f;
-                if (ctx.PlayerAlive && Math.Abs(dx) > 6f)
+                if ((!Enhanced || _stateTicks >= 0) && ctx.PlayerAlive && Math.Abs(dx) > 6f)
                 {
                     Facing = dx >= 0f ? 1 : -1;
                 }
@@ -325,7 +326,7 @@ namespace ChronoEcho.Core
                 {
                     Vx = 0f;
                     State = BossState.Idle;
-                    _stateTicks = 0;
+                    _stateTicks = Enhanced ? -22 : 0;
                 }
                 return;
             }
@@ -624,7 +625,10 @@ namespace ChronoEcho.Core
                 float speedMul = (Phase == 2 && (i % 2) == 1) ? 0.92f : 1.0f;
                 float vx = (float)(Math.Cos(angle) * speed * speedMul);
                 float vy = (float)(Math.Sin(angle) * speed * speedMul);
-                ctx.SpawnBullet(cx, cy, vx, vy, BulletOwner.Enemy, 6f);
+                bool ring = Enhanced && i == angles.Length / 2;
+                ctx.SpawnBullet(cx, cy, vx, vy, BulletOwner.Enemy, ring ? 9f : 6f);
+                if (ring && Phase == 2)
+                    ctx.SpawnBullet(cx, cy, vx * .6f, vy * .6f, BulletOwner.Enemy, 9f);
             }
 
             ctx.Events.Add(new GameEvent

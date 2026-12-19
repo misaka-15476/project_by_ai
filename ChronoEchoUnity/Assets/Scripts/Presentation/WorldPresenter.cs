@@ -56,6 +56,9 @@ namespace ChronoEcho.Presentation
         private SpriteRenderer _playerSlashRenderer;
         private LineRenderer _playerScarfLine;
 
+        private SpriteAnimationLibrary.Motion _partnerMotion;
+        private readonly List<SpriteRenderer> _warnings = new List<SpriteRenderer>();
+        private SpriteRenderer _partnerRenderer;
         private SpriteRenderer _echoRenderer, _pathStart, _pathEnd;
         private SpriteRenderer _echoSlashRenderer;
         private LineRenderer _echoScarfLine;
@@ -165,6 +168,7 @@ namespace ChronoEcho.Presentation
             _playerScarfLine = CreateLineObject("PlayerScarf", _actorsRoot, "Player", 8, 0.14f, 0.04f, ProceduralPixelArtFactory.HeroCyan, ProceduralPixelArtFactory.CyanHighlight);
             _playerScarfLine.positionCount = ScarfNodeCount;
 
+            _partnerRenderer = CreateSpriteObject("FirstEcho", _actorsRoot, "Echo", 9, _art.Echo);
             _pathStart = CreateSpriteObject("RecordStart", _actorsRoot, "Echo", 11, _art.Particle);
             _pathEnd = CreateSpriteObject("RecordEnd", _actorsRoot, "Echo", 11, _art.Particle);
             _pathStart.color = new Color(.3f, 1f, .9f, .9f);
@@ -243,6 +247,17 @@ namespace ChronoEcho.Presentation
             RenderProps(view, levelHeightPx, safeDt);
             RenderPlayer(view.Player, t, safeDt, levelHeightPx);
             RenderEcho(view.Echo, t, safeDt, levelHeightPx);
+            var partner = view.Partner;
+            _partnerRenderer.enabled = partner != null;
+            if (partner != null)
+            {
+                _partnerMotion.Advance(partner.Anim, safeDt);
+                _partnerRenderer.sprite = partner.SlashActive ? CombatPose(partner.Strike, Mathf.Min(5,_partnerMotion.SlashFrame)) : Animations.Hero(_partnerMotion,true);
+                _partnerRenderer.color = new Color(.65f,.86f,1,.8f);
+                _partnerRenderer.transform.position = SimRectToUnityCenter(partner.X, partner.Y, partner.W, partner.H, levelHeightPx);
+                _partnerRenderer.transform.localScale = new Vector3(partner.Facing,1,1);
+            }
+            else _partnerMotion = default;
             RenderEnemies(view.Enemies, t, levelHeightPx);
             RenderBoss(view.Boss, t, levelHeightPx);
             RenderBullets(view.Bullets, t, levelHeightPx);
@@ -372,12 +387,19 @@ namespace ChronoEcho.Presentation
 
             // Exit Portal (sealed when Boss is alive)
             bool sealedByBoss = view.Boss != null && view.Boss.Alive;
+            if (view.Level.Id == "forge")
+                foreach (var unit in view.Enemies) sealedByBoss |= unit.Alive;
             _goalRenderer.gameObject.SetActive(true);
             _goalRenderer.sprite = Animations.Prop(3, sealedByBoss ? 0 : (int)(_visualTime * 9f) % 6,
                 sealedByBoss ? _art.GoalSealed : _art.GoalOpen);
             _goalRenderer.transform.position = WorldToUnity(view.GoalWorld.X, view.GoalWorld.Y, levelHeightPx);
             float goalPulse = sealedByBoss ? 1f : 1f + Mathf.Sin(_visualTime * 3.5f) * 0.03f;
             _goalRenderer.transform.localScale = new Vector3(goalPulse, goalPulse, 1f);
+            if (view.Level.Chapter)
+            {
+                _goalRenderer.sprite = Art02.Get($"Chapter_Gate_{(sealedByBoss ? 0 : 2)}_{(int)(_visualTime*9)%6}");
+                Fit(_goalRenderer,1.65f,1.65f);
+            }
         }
 
         private void RenderPlayer(PlayerView p, float alpha, float dt, float levelHeightPx)
@@ -480,6 +502,10 @@ namespace ChronoEcho.Presentation
             _pathStart.enabled = _pathEnd.enabled = preview;
             if (preview)
             {
+                _pathStart.sprite = Art02.Get("Echo_Path_0_5");
+                _pathEnd.sprite = Art02.Get("Echo_Path_1_5");
+                Fit(_pathStart,.48f,.48f);
+                Fit(_pathEnd,.48f,.48f);
                 Vec2 first = samples[0], last = samples[samples.Count - 1];
                 _pathStart.transform.position = WorldToUnity(first.X, first.Y, levelHeightPx);
                 _pathEnd.transform.position = WorldToUnity(last.X, last.Y, levelHeightPx);
@@ -574,6 +600,17 @@ namespace ChronoEcho.Presentation
             for (int i = 0; i < count; i++)
             {
                 EnemyView e = enemies[i];
+                var warn = GetOrAddRenderer(_warnings,i,"Warning",_actorsRoot,"VFX",20);
+                bool hammerWarn = e.Id=="dojo-hammer";
+                bool lockOn = e.Id=="dojo-drone";
+                warn.gameObject.SetActive(e.Alive && e.Telegraph > 0 && !e.Stunned && (hammerWarn || lockOn || e.Kind == EnemyKind.Stalker));
+                if (warn.gameObject.activeSelf)
+                {
+                    int sign = hammerWarn ? 0 : lockOn ? 1 : 2;
+                    warn.sprite = Art02.Get($"Threat_Signs_{sign}_{Mathf.Min(5,(int)(e.Telegraph*6))}");
+                    warn.transform.position = WorldToUnity(e.X+e.W/2+(sign==2 ? e.Facing*70 : 0), e.Y+(lockOn ? e.H/2 : e.H), levelHeightPx);
+                    Fit(warn,hammerWarn ? 5.3f : lockOn ? 1.6f : 3f,1.2f);
+                }
                 SpriteRenderer sr = GetOrAddRenderer(_enemyRenderers, i, "Enemy", _actorsRoot, "Enemies", 5);
                 SpriteRenderer shieldSr = GetOrAddRenderer(_enemyShieldRenderers, i, "EnemyShieldArc", _actorsRoot, "Enemies", 7);
 
@@ -604,6 +641,12 @@ namespace ChronoEcho.Presentation
                     sr.sprite = Art02.Get("Training_Props_0_" + (e.HitFlash > 0 ? 3 : 0));
                     Fit(sr, 1, 1.15f);
                 }
+                if (e.Id == "relay")
+                {
+                    int pose = !e.Alive ? 3 : e.Telegraph > 0 ? 2 : 0;
+                    sr.sprite = Art02.Get($"Relay_Warden_{pose}_{(int)(age*12)%6}");
+                    Fit(sr, facing*1.5f,1.5f);
+                }
                 if (e.Id == "dojo-hammer" || e.Id == "dojo-drone")
                 {
                     bool hammer = e.Id == "dojo-hammer";
@@ -629,6 +672,7 @@ namespace ChronoEcho.Presentation
                     shieldSr.color = ProceduralPixelArtFactory.HeroCyan;
                 }
             }
+            HideTail(_warnings,count);
             HideTail(_enemyRenderers, count);
             HideTail(_enemyShieldRenderers, count);
         }
@@ -768,6 +812,11 @@ namespace ChronoEcho.Presentation
                 sr.color = b.Owner == BulletOwner.Echo ? ProceduralPixelArtFactory.EchoViolet : Color.white;
                 float scale = Mathf.Clamp((b.Radius * 2f) / 14f, 0.7f, 1.8f);
                 Fit(sr, scale * 0.55f, scale * 0.55f);
+                if (b.Radius == 9f)
+                {
+                    sr.sprite = Art02.Get($"Clock_Ring_{(friendly ? 2 : 1)}_{(int)(_visualTime*16)%6}");
+                    Fit(sr,.8f,.8f);
+                }
                 used++;
             }
             HideTail(_bulletRenderers, used);
@@ -1011,7 +1060,9 @@ namespace ChronoEcho.Presentation
             {
                 int col = Mathf.Clamp((int)(6f * (1f - slot.Life / slot.MaxLife)), 0, 5);
                 string atlas = slot.FxRow < 12 ? "Combat" : slot.FxRow < 16 ? "Echo" : "Boss";
-                slot.Renderer.sprite = slot.FxRow >= 20
+                slot.Renderer.sprite = slot.FxRow == 12 || slot.FxRow == 13 || slot.FxRow == 23
+                    ? Art02.Get($"Echo_Link_{(slot.FxRow == 12 ? 0 : slot.FxRow == 13 ? 3 : 2)}_{col}")
+                    : slot.FxRow >= 20
                     ? Art02.Get($"{(slot.FxRow < 24 ? "Time" : "Impact")}_FX_{slot.FxRow % 4}_{col}")
                     : Art02.Get($"{atlas}_VFX_{slot.FxRow % 4}_{col}");
                 slot.Renderer.color = new Color(1, 1, 1, ReduceFlash ? 0.32f : 0.9f);
