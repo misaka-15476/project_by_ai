@@ -146,7 +146,7 @@ namespace ChronoEcho.Core
         public bool JumpPressed;
         public bool DashPressed;
         public bool SlashPressed;
-        public bool EchoPressed;
+        public bool EchoPressed, CancelEcho;
         public bool RetryCheckpoint;
         public bool AttackHeld;
         public float AimX;

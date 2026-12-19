@@ -5,6 +5,63 @@ namespace ChronoEcho.Tests
 {
     public class CombatTests
     {
+        [Test]
+        public void CancelRecordingDuringHitstop()
+        {
+            var w = Start();
+            var f = InputFrame.CreateEmpty(w.Tick);
+            f.EchoPressed = true;
+            w.Step(f);
+            Assert.That(w.Echo.State, Is.EqualTo(EchoState.Recording));
+            w.HitstopTicks = 2;
+            f.CancelEcho = true;
+            w.Step(f);
+            Step(w);
+            Step(w);
+            Assert.That(w.Echo.State, Is.EqualTo(EchoState.Idle));
+            Assert.That(w.Echo.ToView().RecordingPath, Is.Empty);
+        }
+
+        [Test]
+        public void ChapterRoute()
+        {
+            var chapter = new ChapterRun();
+            float elapsed = 0;
+            foreach (int stage in new[] {1, 2, 3, 5, 4})
+            {
+                var room = chapter.BuildRoom();
+                Assert.That(room.Id, Is.EqualTo("stage-" + stage));
+                var w = new GameWorld(room);
+                var file = stage == 4 ? "route4_v02.txt" : $"route{stage}.txt";
+                foreach (var row in System.IO.File.ReadLines(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "Routes", file)))
+                {
+                    var data = row.Split(',');
+                    var input = InputFrame.CreateEmpty(w.Tick);
+                    input.MoveX = int.Parse(data[0]);
+                    input.MoveY = int.Parse(data[1]);
+                    input.JumpHeld = true;
+                    input.JumpPressed = data[2] == "1";
+                    input.DashPressed = data[3] == "1";
+                    input.SlashPressed = data[4] == "1";
+                    input.EchoPressed = data[5] == "1";
+                    w.Step(input);
+                    if (w.Cleared) break;
+                }
+                // The added jammer can delay the final approach to the corridor exit.
+                for (int i = 0; stage == 5 && !w.Cleared && i < 60; i++)
+                {
+                    var run = InputFrame.CreateEmpty(w.Tick);
+                    run.MoveX = 1;
+                    w.Step(run);
+                }
+                Assert.That(w.Cleared, Is.True, $"stage {stage}, x={w.Player.X}, deaths={w.DeathCount}");
+                Assert.That(chapter.Seconds, Is.EqualTo(elapsed));
+                elapsed += w.ElapsedSec;
+                Assert.That(chapter.Advance(w.ToWorldView()), Is.EqualTo(stage != 4));
+                Assert.That(chapter.Advance(w.ToWorldView()), Is.False);
+            }
+        }
+
         private static GameWorld Start()
         {
             var world = new GameWorld(BuiltinLevels.BuiltinStages[0]);

@@ -56,7 +56,7 @@ namespace ChronoEcho.Presentation
         private SpriteRenderer _playerSlashRenderer;
         private LineRenderer _playerScarfLine;
 
-        private SpriteRenderer _echoRenderer;
+        private SpriteRenderer _echoRenderer, _pathStart, _pathEnd;
         private SpriteRenderer _echoSlashRenderer;
         private LineRenderer _echoScarfLine;
         private LineRenderer _echoPathLine;
@@ -165,6 +165,13 @@ namespace ChronoEcho.Presentation
             _playerScarfLine = CreateLineObject("PlayerScarf", _actorsRoot, "Player", 8, 0.14f, 0.04f, ProceduralPixelArtFactory.HeroCyan, ProceduralPixelArtFactory.CyanHighlight);
             _playerScarfLine.positionCount = ScarfNodeCount;
 
+            _pathStart = CreateSpriteObject("RecordStart", _actorsRoot, "Echo", 11, _art.Particle);
+            _pathEnd = CreateSpriteObject("RecordEnd", _actorsRoot, "Echo", 11, _art.Particle);
+            _pathStart.color = new Color(.3f, 1f, .9f, .9f);
+            _pathEnd.color = new Color(1f, .72f, .3f, .9f);
+            _pathStart.transform.rotation = Quaternion.Euler(0, 0, 45);
+            Fit(_pathStart, .24f, .24f);
+            Fit(_pathEnd, .38f, .12f);
             _echoRenderer = CreateSpriteObject("ChronoEcho", _actorsRoot, "Echo", 10, _art.Echo);
             _echoRenderer.gameObject.SetActive(false);
             _scan = CreateSpriteObject("Scan", _echoRenderer.transform, "Echo", 11, _art.WhitePixel);
@@ -468,6 +475,15 @@ namespace ChronoEcho.Presentation
 
         private void RenderEcho(EchoView echo, float alpha, float dt, float levelHeightPx)
         {
+            var samples = echo?.RecordingPath;
+            bool preview = samples != null && samples.Count > 0;
+            _pathStart.enabled = _pathEnd.enabled = preview;
+            if (preview)
+            {
+                Vec2 first = samples[0], last = samples[samples.Count - 1];
+                _pathStart.transform.position = WorldToUnity(first.X, first.Y, levelHeightPx);
+                _pathEnd.transform.position = WorldToUnity(last.X, last.Y, levelHeightPx);
+            }
             if (echo == null)
             {
                 _echoMotion = default;

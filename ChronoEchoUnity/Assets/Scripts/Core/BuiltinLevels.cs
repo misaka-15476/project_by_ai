@@ -4,6 +4,41 @@ using System.Collections.Generic;
 
 namespace ChronoEcho.Core
 {
+    public sealed class ChapterRun
+    {
+        private static readonly int[] Order = { 0, 1, 2, 4, 3 };
+        public int Index { get; private set; }
+        public int Count => Order.Length;
+        public float Seconds { get; private set; }
+        public int Deaths { get; private set; }
+        public int Parries { get; private set; }
+        public int Bounces { get; private set; }
+        public int Style { get; private set; }
+
+        public LevelData BuildRoom()
+        {
+            var room = BuiltinLevels.BuiltinStages[Order[Index]].Clone();
+            if (Index == 2)
+                room.Enemies.Add(new EnemyDef { Id="dojo-hammer", Kind=EnemyKind.Stalker, Tx=25, Ty=14, Facing=-1 });
+            if (Index == 3)
+                room.Enemies.Add(new EnemyDef { Id="dojo-drone", Kind=EnemyKind.Turret, Tx=69, Ty=8, Facing=-1 });
+            return room;
+        }
+
+        public bool Advance(WorldView cleared)
+        {
+            if (!cleared.Cleared || Index + 1 >= Count ||
+                cleared.Level.Id != BuiltinLevels.BuiltinStages[Order[Index]].Id) return false;
+            Seconds += cleared.ElapsedSec;
+            Deaths += cleared.DeathCount;
+            Parries += cleared.ParryCount;
+            Bounces += cleared.EchoBounceCount;
+            Style += cleared.StylePoints;
+            Index++;
+            return true;
+        }
+    }
+
     /// <summary>
     /// Exact C# port of the 4 handcrafted solvable stages from src/content/levels.ts.
     /// </summary>

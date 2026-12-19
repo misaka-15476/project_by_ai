@@ -46,7 +46,8 @@ namespace ChronoEcho.Presentation
         private bool _pendingJump;
         private bool _pendingDash;
         private bool _pendingSlash;
-        private bool _pendingEcho;
+        private bool _pendingEcho, _pendingCancel;
+        private ChapterRun _chapter;
 
         // Cached OnGUI textures & styles
         private Texture2D _texBgDark;
@@ -200,6 +201,7 @@ namespace ChronoEcho.Presentation
 
         private void StartLevelInternal(LevelData level)
         {
+            if (_levelOrigin != "chapter") _chapter = null;
             FlushInputs();
             _binding = -1;
             _clearHandled = false;
@@ -236,6 +238,7 @@ namespace ChronoEcho.Presentation
 
         public void ReturnToTitle()
         {
+            _chapter = null;
             if (_engine == null) return;
             FlushInputs();
             _binding = -1;
@@ -290,7 +293,7 @@ namespace ChronoEcho.Presentation
             _pendingDash = false;
             _pendingSlash = false;
             _retry = false;
-            _pendingEcho = false;
+            _pendingEcho = _pendingCancel = false;
         }
 
         private void Update()
@@ -320,6 +323,11 @@ namespace ChronoEcho.Presentation
 
             if (_currentView.Cleared && !_clearHandled)
             {
+                if (_chapter != null && _chapter.Advance(_currentView))
+                {
+                    StartLevelInternal(_chapter.BuildRoom());
+                    return;
+                }
                 HandleStageCleared(_currentView);
             }
 
@@ -413,6 +421,7 @@ namespace ChronoEcho.Presentation
                 DashPressed = _pendingDash,
                 SlashPressed = _pendingSlash,
                 EchoPressed = _pendingEcho,
+                CancelEcho = _pendingCancel,
                 RetryCheckpoint = _retry,
                 AttackHeld = _attackHeld,
                 AimX = aimX,
@@ -424,7 +433,7 @@ namespace ChronoEcho.Presentation
             _pendingDash = false;
             _pendingSlash = false;
             _retry = false;
-            _pendingEcho = false;
+            _pendingEcho = _pendingCancel = false;
             return frame;
         }
 
@@ -492,6 +501,7 @@ namespace ChronoEcho.Presentation
             if (mode == GameMode.Title)
             {
                 if (KeyDown(Key.T) || pad?.buttonNorth.wasPressedThisFrame == true) { StartTraining(); return; }
+                if (KeyDown(Key.P) || pad?.buttonWest.wasPressedThisFrame == true) { StartSelectedBuiltinStage(); return; }
                 int digit = GetPressedStageDigit();
                 if (digit >= 1 && digit <= BuiltinLevels.BuiltinStages.Count)
                 {
@@ -499,7 +509,7 @@ namespace ChronoEcho.Presentation
                 }
                 if (WasConfirmPressed() || pad?.buttonSouth.wasPressedThisFrame == true)
                 {
-                    StartSelectedBuiltinStage();
+                    StartChapter();
                 }
             }
         }
@@ -557,6 +567,7 @@ namespace ChronoEcho.Presentation
             _pendingDash |= Down(_keys[1]) || Down(Key.RightShift) || Down(Key.L) || Down(Key.X) || pad?.buttonEast.wasPressedThisFrame == true;
             _pendingSlash |= Down(_keys[2]) || Down(Key.C) || pad?.buttonWest.wasPressedThisFrame == true ||
                 click;
+            _pendingCancel |= Down(Key.V) || pad?.leftShoulder.wasPressedThisFrame == true;
             _pendingEcho |= Down(_keys[3]) || Down(Key.U) || Down(Key.Q) || pad?.buttonNorth.wasPressedThisFrame == true;
         }
 
@@ -679,6 +690,13 @@ namespace ChronoEcho.Presentation
                 _saveData.Muted = _audio.Muted;
                 SaveStore.SaveSaveData(_saveData, _storage);
             }
+        }
+
+        private void StartChapter()
+        {
+            _levelOrigin = "chapter";
+            _chapter = new ChapterRun();
+            StartLevelInternal(_chapter.BuildRoom());
         }
 
         private void StartTraining()
@@ -837,7 +855,7 @@ namespace ChronoEcho.Presentation
             GUILayout.BeginArea(new Rect(box.x + 18f, box.y + 16f, box.width - 36f, box.height - 32f));
 
             GUILayout.Label("CHRONO-ECHO // 时序回响", _titleStyle);
-            GUILayout.Label("录下过去的动作，和残影一起穿过钟城  ·  1–5 选关", _subtitleStyle);
+            GUILayout.Label("第一章 · 逆钟之城    /    五区连续挑战    ·    1–5 选择练习区，P 开始练习", _subtitleStyle);
             GUILayout.Space(14f);
 
             // Built-in stage cards
@@ -897,10 +915,11 @@ namespace ChronoEcho.Presentation
 
             GUILayout.BeginHorizontal();
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("开始闯关  [Enter / Space]", _accentButtonStyle, GUILayout.Width(260f), GUILayout.Height(40f)))
+            if (GUILayout.Button("第一章  [Enter / Space]", _accentButtonStyle, GUILayout.Width(260f), GUILayout.Height(40f)))
             {
-                StartSelectedBuiltinStage();
+                StartChapter();
             }
+            if (GUILayout.Button("单区练习 [P]", _buttonStyle, GUILayout.Width(134), GUILayout.Height(40))) StartSelectedBuiltinStage();
             GUILayout.Space(12f);
             if (GUILayout.Button(_showXRay ? "关闭透视 [F2]" : "技术透视 [F2]", _buttonStyle, GUILayout.Width(130f), GUILayout.Height(40f)))
             {
@@ -1023,7 +1042,7 @@ namespace ChronoEcho.Presentation
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             float width = Screen.width / scale;
             GUI.DrawTexture(new Rect(0, 0, width, 48), _texBgDark);
-            GUI.Label(new Rect(16, 10, 180, 28), _currentView.Level.Name, _headerStyle);
+            GUI.Label(new Rect(16, 10, 180, 28), _chapter == null ? _currentView.Level.Name : $"{_chapter.Index+1}/{_chapter.Count}  {_currentView.Level.Name}", _headerStyle);
             GUI.DrawTexture(new Rect(170, 7, 28, 32), Art02.Tex("HUD_0_0"), ScaleMode.ScaleToFit);
             GUI.DrawTexture(new Rect(284, 9, 26, 28), Art02.Tex("HUD_1_0"), ScaleMode.ScaleToFit);
             string icon = e.Active ? (e.PlaybackRemainingTicks > 0 ? "Echo_UI_0_2" : "Echo_UI_1_0") :
@@ -1036,7 +1055,7 @@ namespace ChronoEcho.Presentation
             float ratio = 0f;
             if (p.EchoState == EchoState.Recording)
             {
-                echo = $"录制 {p.EchoRecordTicks * GameConstants.FixedDtF:F1}s  ·  {_keys[3]} 释放";
+                echo = $"录制 {p.EchoRecordTicks * GameConstants.FixedDtF:F1}s  ·  {_keys[3]} 释放  V 取消";
                 ratio = p.EchoRecordTicks / (float)Math.Max(1, p.EchoMaxTicks);
             }
             else if (e.Active)
@@ -1049,8 +1068,8 @@ namespace ChronoEcho.Presentation
             GUI.Label(new Rect(430, 4, 224, 26), echo, _headerStyle);
             GUI.DrawTexture(new Rect(432, 32, 178, 7), Art02.Tex("HUD_2_1"));
             if (ratio > 0) GUI.DrawTexture(new Rect(432, 32, 178 * Mathf.Clamp01(ratio), 7), Art02.Tex("HUD_2_2"));
-            GUI.Label(new Rect(654, 10, 110, 28), $"{_currentView.ElapsedSec:F2} 秒", _labelStyle);
-            GUI.Label(new Rect(758, 10, 142, 28), $"弹反 {_currentView.ParryCount}   死亡 {_currentView.DeathCount}", _labelStyle);
+            GUI.Label(new Rect(654, 10, 110, 28), $"{_currentView.ElapsedSec + (_chapter?.Seconds ?? 0):F2} 秒", _labelStyle);
+            GUI.Label(new Rect(758, 10, 142, 28), $"弹反 {_currentView.ParryCount + (_chapter?.Parries ?? 0)}   死亡 {_currentView.DeathCount + (_chapter?.Deaths ?? 0)}", _labelStyle);
             bool pause = GUI.Button(new Rect(width - 206, 9, 110, 30), "暂停 / 设置  Esc", _buttonStyle);
             bool retry = GUI.Button(new Rect(width - 88, 9, 74, 30), "重开 R", _buttonStyle);
             string tip = _currentView.Tick < _noticeUntil ? _notice : NearbyHint(p);
@@ -1236,6 +1255,18 @@ namespace ChronoEcho.Presentation
             DrawFrame(box, "UI_Panel_1_2");
             GUILayout.BeginArea(new Rect(box.x + 22f, box.y + 18f, box.width - 44f, box.height - 36f));
 
+            if (_chapter != null)
+            {
+                GUILayout.Label("第一章完成 · 逆钟之城", _headerStyle);
+                GUILayout.Label($"五区总用时  {_chapter.Seconds + _currentView.ElapsedSec:F2} 秒", _subtitleStyle);
+                GUILayout.Label($"死亡  {_chapter.Deaths + _currentView.DeathCount}    弹反  {_chapter.Parries + _currentView.ParryCount}", _labelStyle);
+                GUILayout.Label($"残影弹跳  {_chapter.Bounces + _currentView.EchoBounceCount}    风格分  {_chapter.Style + _currentView.StylePoints}", _labelStyle);
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("重新挑战整章", _accentButtonStyle, GUILayout.Height(34))) StartChapter();
+                if (GUILayout.Button("返回标题", _buttonStyle, GUILayout.Height(34))) ReturnToTitle();
+                GUILayout.EndArea();
+                return;
+            }
             GUILayout.Label("STAGE CLEAR // 时序同步完成", _headerStyle);
             GUILayout.Label(_currentView.Level != null ? _currentView.Level.Name : string.Empty, _subtitleStyle);
             GUILayout.Space(10f);

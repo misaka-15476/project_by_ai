@@ -187,7 +187,7 @@ namespace ChronoEcho.Core
         private bool _latchedJump;
         private bool _latchedDash;
         private bool _latchedSlash;
-        private bool _latchedEcho;
+        private bool _latchedEcho, _latchedCancel;
         private float _latchedDashDirX;
         private float _latchedDashDirY;
         private bool _hasLatchedDashDir;
@@ -388,7 +388,7 @@ namespace ChronoEcho.Core
             }
 
             // Merge any edge inputs latched during hitstop or slow-mo skipped ticks
-            bool hasLatched = _latchedJump || _latchedDash || _latchedSlash || _latchedEcho;
+            bool hasLatched = _latchedJump || _latchedDash || _latchedSlash || _latchedEcho || _latchedCancel;
             bool useLatchedDashDir = !input.DashPressed && _latchedDash && _hasLatchedDashDir;
             bool useLatchedSlashDir = !input.SlashPressed && _latchedSlash && _hasLatchedSlashDir;
             bool useLatchedSlashAim = !input.SlashPressed && _latchedSlash && _hasLatchedAim;
@@ -404,6 +404,7 @@ namespace ChronoEcho.Core
                     DashPressed = input.DashPressed || _latchedDash,
                     SlashPressed = input.SlashPressed || _latchedSlash,
                     EchoPressed = input.EchoPressed || _latchedEcho,
+                    CancelEcho = input.CancelEcho || _latchedCancel,
                     AttackHeld = input.AttackHeld,
                     AimX = useLatchedSlashAim ? _latchedAimX : input.AimX,
                     AimY = useLatchedSlashAim ? _latchedAimY : input.AimY,
@@ -430,7 +431,8 @@ namespace ChronoEcho.Core
             // ---------------------------------------------------------------------
             // 1. Player input, physics, Chrono-Echo record/playback, Echo head-bounce
             // ---------------------------------------------------------------------
-            if (effectiveInput.EchoPressed && Player.JamTicks == 0)
+            if (effectiveInput.CancelEcho) Echo.Reset(events);
+            else if (effectiveInput.EchoPressed && Player.JamTicks == 0)
             {
                 Echo.HandleToggle(Player, events);
             }
@@ -651,7 +653,7 @@ namespace ChronoEcho.Core
                 .Bool(_latchedJump)
                 .Bool(_latchedDash)
                 .Bool(_latchedSlash)
-                .Bool(_latchedEcho)
+                .Bool(_latchedEcho).Bool(_latchedCancel)
                 .Bool(_hasLatchedDashDir)
                 .Float(_latchedDashDirX)
                 .Float(_latchedDashDirY)
@@ -1190,7 +1192,7 @@ namespace ChronoEcho.Core
             _latchedJump = false;
             _latchedDash = false;
             _latchedSlash = false;
-            _latchedEcho = false;
+            _latchedEcho = _latchedCancel = false;
             _latchedDashDirX = 0f;
             _latchedDashDirY = 0f;
             _hasLatchedDashDir = false;
@@ -1225,6 +1227,7 @@ namespace ChronoEcho.Core
                 _latchedAimY = input.AimY;
                 _hasLatchedAim = true;
             }
+            _latchedCancel |= input.CancelEcho;
             if (input.EchoPressed)
             {
                 _latchedEcho = true;
