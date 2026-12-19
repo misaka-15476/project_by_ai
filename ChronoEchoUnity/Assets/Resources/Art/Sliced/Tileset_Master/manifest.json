@@ -1,0 +1,986 @@
+{
+  "atlas": "Tileset_Master",
+  "source": "E:\\Entertainment\\game\\art_raw\\Tileset_Master.jpeg",
+  "cols": 8,
+  "rows": 8,
+  "cellWidth": 256,
+  "cellHeight": 256,
+  "chromaKeyed": true,
+  "keyedRows": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "tolerance": 95.0,
+  "keyedPixels": 1703219,
+  "savedCount": 64,
+  "skippedCount": 0,
+  "qcSheet": "E:\\Entertainment\\game\\ChronoEchoUnity\\Assets\\Resources\\Art\\Sliced\\_QC\\qc_Tileset_Master.png",
+  "slices": [
+    {
+      "index": 0,
+      "row": 0,
+      "col": 0,
+      "filename": "Tileset_Master_r0_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        56,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 1,
+      "row": 0,
+      "col": 1,
+      "filename": "Tileset_Master_r0_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 2,
+      "row": 0,
+      "col": 2,
+      "filename": "Tileset_Master_r0_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        200,
+        248
+      ]
+    },
+    {
+      "index": 3,
+      "row": 0,
+      "col": 3,
+      "filename": "Tileset_Master_r0_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        56,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 4,
+      "row": 0,
+      "col": 4,
+      "filename": "Tileset_Master_r0_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 5,
+      "row": 0,
+      "col": 5,
+      "filename": "Tileset_Master_r0_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        200,
+        248
+      ]
+    },
+    {
+      "index": 6,
+      "row": 0,
+      "col": 6,
+      "filename": "Tileset_Master_r0_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        56,
+        8,
+        248,
+        200
+      ]
+    },
+    {
+      "index": 7,
+      "row": 0,
+      "col": 7,
+      "filename": "Tileset_Master_r0_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        200
+      ]
+    },
+    {
+      "index": 8,
+      "row": 1,
+      "col": 0,
+      "filename": "Tileset_Master_r1_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        200,
+        200
+      ]
+    },
+    {
+      "index": 9,
+      "row": 1,
+      "col": 1,
+      "filename": "Tileset_Master_r1_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 10,
+      "row": 1,
+      "col": 2,
+      "filename": "Tileset_Master_r1_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 11,
+      "row": 1,
+      "col": 3,
+      "filename": "Tileset_Master_r1_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 12,
+      "row": 1,
+      "col": 4,
+      "filename": "Tileset_Master_r1_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 13,
+      "row": 1,
+      "col": 5,
+      "filename": "Tileset_Master_r1_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        60,
+        60,
+        196,
+        196
+      ]
+    },
+    {
+      "index": 14,
+      "row": 1,
+      "col": 6,
+      "filename": "Tileset_Master_r1_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        80,
+        248,
+        176
+      ]
+    },
+    {
+      "index": 15,
+      "row": 1,
+      "col": 7,
+      "filename": "Tileset_Master_r1_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        88,
+        8,
+        168,
+        248
+      ]
+    },
+    {
+      "index": 16,
+      "row": 2,
+      "col": 0,
+      "filename": "Tileset_Master_r2_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 17,
+      "row": 2,
+      "col": 1,
+      "filename": "Tileset_Master_r2_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 18,
+      "row": 2,
+      "col": 2,
+      "filename": "Tileset_Master_r2_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 19,
+      "row": 2,
+      "col": 3,
+      "filename": "Tileset_Master_r2_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 20,
+      "row": 2,
+      "col": 4,
+      "filename": "Tileset_Master_r2_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 21,
+      "row": 2,
+      "col": 5,
+      "filename": "Tileset_Master_r2_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 22,
+      "row": 2,
+      "col": 6,
+      "filename": "Tileset_Master_r2_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 23,
+      "row": 2,
+      "col": 7,
+      "filename": "Tileset_Master_r2_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 24,
+      "row": 3,
+      "col": 0,
+      "filename": "Tileset_Master_r3_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 25,
+      "row": 3,
+      "col": 1,
+      "filename": "Tileset_Master_r3_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 26,
+      "row": 3,
+      "col": 2,
+      "filename": "Tileset_Master_r3_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 27,
+      "row": 3,
+      "col": 3,
+      "filename": "Tileset_Master_r3_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 28,
+      "row": 3,
+      "col": 4,
+      "filename": "Tileset_Master_r3_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 29,
+      "row": 3,
+      "col": 5,
+      "filename": "Tileset_Master_r3_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 30,
+      "row": 3,
+      "col": 6,
+      "filename": "Tileset_Master_r3_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 31,
+      "row": 3,
+      "col": 7,
+      "filename": "Tileset_Master_r3_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 32,
+      "row": 4,
+      "col": 0,
+      "filename": "Tileset_Master_r4_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        68,
+        248,
+        236
+      ]
+    },
+    {
+      "index": 33,
+      "row": 4,
+      "col": 1,
+      "filename": "Tileset_Master_r4_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        68,
+        248,
+        172
+      ]
+    },
+    {
+      "index": 34,
+      "row": 4,
+      "col": 2,
+      "filename": "Tileset_Master_r4_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        68,
+        248,
+        236
+      ]
+    },
+    {
+      "index": 35,
+      "row": 4,
+      "col": 3,
+      "filename": "Tileset_Master_r4_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        68,
+        236,
+        172
+      ]
+    },
+    {
+      "index": 36,
+      "row": 4,
+      "col": 4,
+      "filename": "Tileset_Master_r4_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        68,
+        248,
+        172
+      ]
+    },
+    {
+      "index": 37,
+      "row": 4,
+      "col": 5,
+      "filename": "Tileset_Master_r4_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        68,
+        248,
+        212
+      ]
+    },
+    {
+      "index": 38,
+      "row": 4,
+      "col": 6,
+      "filename": "Tileset_Master_r4_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        68,
+        248,
+        184
+      ]
+    },
+    {
+      "index": 39,
+      "row": 4,
+      "col": 7,
+      "filename": "Tileset_Master_r4_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        68,
+        248,
+        184
+      ]
+    },
+    {
+      "index": 40,
+      "row": 5,
+      "col": 0,
+      "filename": "Tileset_Master_r5_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        72,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 41,
+      "row": 5,
+      "col": 1,
+      "filename": "Tileset_Master_r5_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        184
+      ]
+    },
+    {
+      "index": 42,
+      "row": 5,
+      "col": 2,
+      "filename": "Tileset_Master_r5_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        76,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 43,
+      "row": 5,
+      "col": 3,
+      "filename": "Tileset_Master_r5_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        180,
+        248
+      ]
+    },
+    {
+      "index": 44,
+      "row": 5,
+      "col": 4,
+      "filename": "Tileset_Master_r5_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        72,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 45,
+      "row": 5,
+      "col": 5,
+      "filename": "Tileset_Master_r5_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        184
+      ]
+    },
+    {
+      "index": 46,
+      "row": 5,
+      "col": 6,
+      "filename": "Tileset_Master_r5_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        60,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 47,
+      "row": 5,
+      "col": 7,
+      "filename": "Tileset_Master_r5_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        112,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 48,
+      "row": 6,
+      "col": 0,
+      "filename": "Tileset_Master_r6_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 49,
+      "row": 6,
+      "col": 1,
+      "filename": "Tileset_Master_r6_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 50,
+      "row": 6,
+      "col": 2,
+      "filename": "Tileset_Master_r6_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 51,
+      "row": 6,
+      "col": 3,
+      "filename": "Tileset_Master_r6_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 52,
+      "row": 6,
+      "col": 4,
+      "filename": "Tileset_Master_r6_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 53,
+      "row": 6,
+      "col": 5,
+      "filename": "Tileset_Master_r6_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 54,
+      "row": 6,
+      "col": 6,
+      "filename": "Tileset_Master_r6_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 55,
+      "row": 6,
+      "col": 7,
+      "filename": "Tileset_Master_r6_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 56,
+      "row": 7,
+      "col": 0,
+      "filename": "Tileset_Master_r7_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        56,
+        237,
+        228
+      ]
+    },
+    {
+      "index": 57,
+      "row": 7,
+      "col": 1,
+      "filename": "Tileset_Master_r7_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        216
+      ]
+    },
+    {
+      "index": 58,
+      "row": 7,
+      "col": 2,
+      "filename": "Tileset_Master_r7_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        68,
+        220,
+        184
+      ]
+    },
+    {
+      "index": 59,
+      "row": 7,
+      "col": 3,
+      "filename": "Tileset_Master_r7_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        104,
+        232,
+        216
+      ]
+    },
+    {
+      "index": 60,
+      "row": 7,
+      "col": 4,
+      "filename": "Tileset_Master_r7_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    },
+    {
+      "index": 61,
+      "row": 7,
+      "col": 5,
+      "filename": "Tileset_Master_r7_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        24,
+        8,
+        232,
+        248
+      ]
+    },
+    {
+      "index": 62,
+      "row": 7,
+      "col": 6,
+      "filename": "Tileset_Master_r7_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        52,
+        248,
+        208
+      ]
+    },
+    {
+      "index": 63,
+      "row": 7,
+      "col": 7,
+      "filename": "Tileset_Master_r7_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        8,
+        248,
+        248
+      ]
+    }
+  ]
+}

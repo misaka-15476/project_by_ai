@@ -1,0 +1,986 @@
+{
+  "atlas": "VFX_Master",
+  "source": "E:\\Entertainment\\game\\art_raw\\VFX_Master.jpeg",
+  "cols": 8,
+  "rows": 8,
+  "cellWidth": 256,
+  "cellHeight": 256,
+  "chromaKeyed": true,
+  "keyedRows": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "tolerance": 95.0,
+  "keyedPixels": 3625980,
+  "savedCount": 64,
+  "skippedCount": 0,
+  "qcSheet": "E:\\Entertainment\\game\\ChronoEchoUnity\\Assets\\Resources\\Art\\Sliced\\_QC\\qc_VFX_Master.png",
+  "slices": [
+    {
+      "index": 0,
+      "row": 0,
+      "col": 0,
+      "filename": "VFX_Master_r0_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        120,
+        76,
+        180,
+        184
+      ]
+    },
+    {
+      "index": 1,
+      "row": 0,
+      "col": 1,
+      "filename": "VFX_Master_r0_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        96,
+        52,
+        200,
+        208
+      ]
+    },
+    {
+      "index": 2,
+      "row": 0,
+      "col": 2,
+      "filename": "VFX_Master_r0_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        76,
+        36,
+        224,
+        224
+      ]
+    },
+    {
+      "index": 3,
+      "row": 0,
+      "col": 3,
+      "filename": "VFX_Master_r0_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        44,
+        24,
+        232,
+        236
+      ]
+    },
+    {
+      "index": 4,
+      "row": 0,
+      "col": 4,
+      "filename": "VFX_Master_r0_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        24,
+        244,
+        236
+      ]
+    },
+    {
+      "index": 5,
+      "row": 0,
+      "col": 5,
+      "filename": "VFX_Master_r0_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        32,
+        238,
+        229
+      ]
+    },
+    {
+      "index": 6,
+      "row": 0,
+      "col": 6,
+      "filename": "VFX_Master_r0_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        35,
+        228,
+        228
+      ]
+    },
+    {
+      "index": 7,
+      "row": 0,
+      "col": 7,
+      "filename": "VFX_Master_r0_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        40,
+        224,
+        222
+      ]
+    },
+    {
+      "index": 8,
+      "row": 1,
+      "col": 0,
+      "filename": "VFX_Master_r1_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        92,
+        88,
+        168,
+        168
+      ]
+    },
+    {
+      "index": 9,
+      "row": 1,
+      "col": 1,
+      "filename": "VFX_Master_r1_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        60,
+        60,
+        196,
+        200
+      ]
+    },
+    {
+      "index": 10,
+      "row": 1,
+      "col": 2,
+      "filename": "VFX_Master_r1_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        24,
+        28,
+        222,
+        236
+      ]
+    },
+    {
+      "index": 11,
+      "row": 1,
+      "col": 3,
+      "filename": "VFX_Master_r1_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        33,
+        228,
+        234
+      ]
+    },
+    {
+      "index": 12,
+      "row": 1,
+      "col": 4,
+      "filename": "VFX_Master_r1_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        32,
+        228,
+        232
+      ]
+    },
+    {
+      "index": 13,
+      "row": 1,
+      "col": 5,
+      "filename": "VFX_Master_r1_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        24,
+        237,
+        240
+      ]
+    },
+    {
+      "index": 14,
+      "row": 1,
+      "col": 6,
+      "filename": "VFX_Master_r1_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        35,
+        40,
+        223,
+        222
+      ]
+    },
+    {
+      "index": 15,
+      "row": 1,
+      "col": 7,
+      "filename": "VFX_Master_r1_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        40,
+        44,
+        216,
+        218
+      ]
+    },
+    {
+      "index": 16,
+      "row": 2,
+      "col": 0,
+      "filename": "VFX_Master_r2_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        72,
+        92,
+        191,
+        168
+      ]
+    },
+    {
+      "index": 17,
+      "row": 2,
+      "col": 1,
+      "filename": "VFX_Master_r2_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        24,
+        84,
+        229,
+        174
+      ]
+    },
+    {
+      "index": 18,
+      "row": 2,
+      "col": 2,
+      "filename": "VFX_Master_r2_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        12,
+        74,
+        236,
+        184
+      ]
+    },
+    {
+      "index": 19,
+      "row": 2,
+      "col": 3,
+      "filename": "VFX_Master_r2_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        4,
+        64,
+        251,
+        192
+      ]
+    },
+    {
+      "index": 20,
+      "row": 2,
+      "col": 4,
+      "filename": "VFX_Master_r2_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        12,
+        68,
+        245,
+        188
+      ]
+    },
+    {
+      "index": 21,
+      "row": 2,
+      "col": 5,
+      "filename": "VFX_Master_r2_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        68,
+        237,
+        188
+      ]
+    },
+    {
+      "index": 22,
+      "row": 2,
+      "col": 6,
+      "filename": "VFX_Master_r2_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        71,
+        236,
+        188
+      ]
+    },
+    {
+      "index": 23,
+      "row": 2,
+      "col": 7,
+      "filename": "VFX_Master_r2_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        68,
+        74,
+        216,
+        180
+      ]
+    },
+    {
+      "index": 24,
+      "row": 3,
+      "col": 0,
+      "filename": "VFX_Master_r3_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        53,
+        60,
+        196,
+        200
+      ]
+    },
+    {
+      "index": 25,
+      "row": 3,
+      "col": 1,
+      "filename": "VFX_Master_r3_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        56,
+        56,
+        200,
+        207
+      ]
+    },
+    {
+      "index": 26,
+      "row": 3,
+      "col": 2,
+      "filename": "VFX_Master_r3_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        39,
+        44,
+        216,
+        212
+      ]
+    },
+    {
+      "index": 27,
+      "row": 3,
+      "col": 3,
+      "filename": "VFX_Master_r3_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        12,
+        20,
+        244,
+        236
+      ]
+    },
+    {
+      "index": 28,
+      "row": 3,
+      "col": 4,
+      "filename": "VFX_Master_r3_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        12,
+        24,
+        244,
+        236
+      ]
+    },
+    {
+      "index": 29,
+      "row": 3,
+      "col": 5,
+      "filename": "VFX_Master_r3_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        40,
+        40,
+        217,
+        224
+      ]
+    },
+    {
+      "index": 30,
+      "row": 3,
+      "col": 6,
+      "filename": "VFX_Master_r3_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        40,
+        45,
+        204,
+        205
+      ]
+    },
+    {
+      "index": 31,
+      "row": 3,
+      "col": 7,
+      "filename": "VFX_Master_r3_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        76,
+        69,
+        180,
+        204
+      ]
+    },
+    {
+      "index": 32,
+      "row": 4,
+      "col": 0,
+      "filename": "VFX_Master_r4_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        84,
+        89,
+        171,
+        179
+      ]
+    },
+    {
+      "index": 33,
+      "row": 4,
+      "col": 1,
+      "filename": "VFX_Master_r4_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        48,
+        53,
+        208,
+        215
+      ]
+    },
+    {
+      "index": 34,
+      "row": 4,
+      "col": 2,
+      "filename": "VFX_Master_r4_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        24,
+        40,
+        236,
+        228
+      ]
+    },
+    {
+      "index": 35,
+      "row": 4,
+      "col": 3,
+      "filename": "VFX_Master_r4_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        20,
+        246,
+        244
+      ]
+    },
+    {
+      "index": 36,
+      "row": 4,
+      "col": 4,
+      "filename": "VFX_Master_r4_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        28,
+        239,
+        236
+      ]
+    },
+    {
+      "index": 37,
+      "row": 4,
+      "col": 5,
+      "filename": "VFX_Master_r4_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        36,
+        236,
+        234
+      ]
+    },
+    {
+      "index": 38,
+      "row": 4,
+      "col": 6,
+      "filename": "VFX_Master_r4_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        44,
+        224,
+        228
+      ]
+    },
+    {
+      "index": 39,
+      "row": 4,
+      "col": 7,
+      "filename": "VFX_Master_r4_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        48,
+        220,
+        212
+      ]
+    },
+    {
+      "index": 40,
+      "row": 5,
+      "col": 0,
+      "filename": "VFX_Master_r5_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        92,
+        98,
+        170,
+        174
+      ]
+    },
+    {
+      "index": 41,
+      "row": 5,
+      "col": 1,
+      "filename": "VFX_Master_r5_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        86,
+        69,
+        206,
+        187
+      ]
+    },
+    {
+      "index": 42,
+      "row": 5,
+      "col": 2,
+      "filename": "VFX_Master_r5_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        59,
+        49,
+        227,
+        215
+      ]
+    },
+    {
+      "index": 43,
+      "row": 5,
+      "col": 3,
+      "filename": "VFX_Master_r5_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        52,
+        233,
+        220
+      ]
+    },
+    {
+      "index": 44,
+      "row": 5,
+      "col": 4,
+      "filename": "VFX_Master_r5_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        28,
+        236,
+        232
+      ]
+    },
+    {
+      "index": 45,
+      "row": 5,
+      "col": 5,
+      "filename": "VFX_Master_r5_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        40,
+        232,
+        220
+      ]
+    },
+    {
+      "index": 46,
+      "row": 5,
+      "col": 6,
+      "filename": "VFX_Master_r5_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        52,
+        228,
+        228
+      ]
+    },
+    {
+      "index": 47,
+      "row": 5,
+      "col": 7,
+      "filename": "VFX_Master_r5_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        40,
+        60,
+        224,
+        224
+      ]
+    },
+    {
+      "index": 48,
+      "row": 6,
+      "col": 0,
+      "filename": "VFX_Master_r6_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        76,
+        96,
+        176,
+        160
+      ]
+    },
+    {
+      "index": 49,
+      "row": 6,
+      "col": 1,
+      "filename": "VFX_Master_r6_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        68,
+        90,
+        200,
+        167
+      ]
+    },
+    {
+      "index": 50,
+      "row": 6,
+      "col": 2,
+      "filename": "VFX_Master_r6_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        88,
+        236,
+        172
+      ]
+    },
+    {
+      "index": 51,
+      "row": 6,
+      "col": 3,
+      "filename": "VFX_Master_r6_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        24,
+        64,
+        240,
+        192
+      ]
+    },
+    {
+      "index": 52,
+      "row": 6,
+      "col": 4,
+      "filename": "VFX_Master_r6_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        80,
+        100,
+        184,
+        160
+      ]
+    },
+    {
+      "index": 53,
+      "row": 6,
+      "col": 5,
+      "filename": "VFX_Master_r6_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        38,
+        76,
+        196,
+        180
+      ]
+    },
+    {
+      "index": 54,
+      "row": 6,
+      "col": 6,
+      "filename": "VFX_Master_r6_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        83,
+        236,
+        173
+      ]
+    },
+    {
+      "index": 55,
+      "row": 6,
+      "col": 7,
+      "filename": "VFX_Master_r6_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        16,
+        76,
+        191,
+        182
+      ]
+    },
+    {
+      "index": 56,
+      "row": 7,
+      "col": 0,
+      "filename": "VFX_Master_r7_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        64,
+        69,
+        190,
+        192
+      ]
+    },
+    {
+      "index": 57,
+      "row": 7,
+      "col": 1,
+      "filename": "VFX_Master_r7_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        52,
+        205,
+        192
+      ]
+    },
+    {
+      "index": 58,
+      "row": 7,
+      "col": 2,
+      "filename": "VFX_Master_r7_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        0,
+        52,
+        246,
+        200
+      ]
+    },
+    {
+      "index": 59,
+      "row": 7,
+      "col": 3,
+      "filename": "VFX_Master_r7_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        0,
+        41,
+        256,
+        212
+      ]
+    },
+    {
+      "index": 60,
+      "row": 7,
+      "col": 4,
+      "filename": "VFX_Master_r7_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        72,
+        20,
+        196,
+        240
+      ]
+    },
+    {
+      "index": 61,
+      "row": 7,
+      "col": 5,
+      "filename": "VFX_Master_r7_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        20,
+        213,
+        240
+      ]
+    },
+    {
+      "index": 62,
+      "row": 7,
+      "col": 6,
+      "filename": "VFX_Master_r7_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        16,
+        24,
+        228,
+        236
+      ]
+    },
+    {
+      "index": 63,
+      "row": 7,
+      "col": 7,
+      "filename": "VFX_Master_r7_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        32,
+        208,
+        228
+      ]
+    }
+  ]
+}

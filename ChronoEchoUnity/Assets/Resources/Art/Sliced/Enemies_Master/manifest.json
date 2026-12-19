@@ -1,0 +1,564 @@
+{
+  "atlas": "Enemies_Master",
+  "source": "E:\\Entertainment\\game\\art_raw\\Enemies_Master.jpeg",
+  "cols": 6,
+  "rows": 6,
+  "cellWidth": 341,
+  "cellHeight": 341,
+  "chromaKeyed": true,
+  "keyedRows": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "tolerance": 95.0,
+  "keyedPixels": 3029707,
+  "savedCount": 36,
+  "skippedCount": 0,
+  "qcSheet": "E:\\Entertainment\\game\\ChronoEchoUnity\\Assets\\Resources\\Art\\Sliced\\_QC\\qc_Enemies_Master.png",
+  "slices": [
+    {
+      "index": 0,
+      "row": 0,
+      "col": 0,
+      "filename": "Enemies_Master_r0_c0.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        50,
+        126,
+        292,
+        318
+      ]
+    },
+    {
+      "index": 1,
+      "row": 0,
+      "col": 1,
+      "filename": "Enemies_Master_r0_c1.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        51,
+        128,
+        292,
+        318
+      ]
+    },
+    {
+      "index": 2,
+      "row": 0,
+      "col": 2,
+      "filename": "Enemies_Master_r0_c2.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        51,
+        124,
+        292,
+        318
+      ]
+    },
+    {
+      "index": 3,
+      "row": 0,
+      "col": 3,
+      "filename": "Enemies_Master_r0_c3.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        51,
+        122,
+        292,
+        318
+      ]
+    },
+    {
+      "index": 4,
+      "row": 0,
+      "col": 4,
+      "filename": "Enemies_Master_r0_c4.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        51,
+        126,
+        293,
+        318
+      ]
+    },
+    {
+      "index": 5,
+      "row": 0,
+      "col": 5,
+      "filename": "Enemies_Master_r0_c5.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        52,
+        126,
+        301,
+        318
+      ]
+    },
+    {
+      "index": 6,
+      "row": 1,
+      "col": 0,
+      "filename": "Enemies_Master_r1_c0.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        50,
+        125,
+        320,
+        318
+      ]
+    },
+    {
+      "index": 7,
+      "row": 1,
+      "col": 1,
+      "filename": "Enemies_Master_r1_c1.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        51,
+        131,
+        318,
+        318
+      ]
+    },
+    {
+      "index": 8,
+      "row": 1,
+      "col": 2,
+      "filename": "Enemies_Master_r1_c2.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        51,
+        127,
+        292,
+        318
+      ]
+    },
+    {
+      "index": 9,
+      "row": 1,
+      "col": 3,
+      "filename": "Enemies_Master_r1_c3.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        108,
+        300,
+        321
+      ]
+    },
+    {
+      "index": 10,
+      "row": 1,
+      "col": 4,
+      "filename": "Enemies_Master_r1_c4.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        38,
+        149,
+        311,
+        323
+      ]
+    },
+    {
+      "index": 11,
+      "row": 1,
+      "col": 5,
+      "filename": "Enemies_Master_r1_c5.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        23,
+        215,
+        319,
+        330
+      ]
+    },
+    {
+      "index": 12,
+      "row": 2,
+      "col": 0,
+      "filename": "Enemies_Master_r2_c0.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        46,
+        52,
+        299,
+        322
+      ]
+    },
+    {
+      "index": 13,
+      "row": 2,
+      "col": 1,
+      "filename": "Enemies_Master_r2_c1.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        49,
+        51,
+        301,
+        322
+      ]
+    },
+    {
+      "index": 14,
+      "row": 2,
+      "col": 2,
+      "filename": "Enemies_Master_r2_c2.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        42,
+        67,
+        308,
+        322
+      ]
+    },
+    {
+      "index": 15,
+      "row": 2,
+      "col": 3,
+      "filename": "Enemies_Master_r2_c3.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        52,
+        49,
+        300,
+        322
+      ]
+    },
+    {
+      "index": 16,
+      "row": 2,
+      "col": 4,
+      "filename": "Enemies_Master_r2_c4.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        49,
+        47,
+        304,
+        321
+      ]
+    },
+    {
+      "index": 17,
+      "row": 2,
+      "col": 5,
+      "filename": "Enemies_Master_r2_c5.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        51,
+        48,
+        299,
+        321
+      ]
+    },
+    {
+      "index": 18,
+      "row": 3,
+      "col": 0,
+      "filename": "Enemies_Master_r3_c0.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        59,
+        63,
+        296,
+        323
+      ]
+    },
+    {
+      "index": 19,
+      "row": 3,
+      "col": 1,
+      "filename": "Enemies_Master_r3_c1.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        56,
+        63,
+        304,
+        323
+      ]
+    },
+    {
+      "index": 20,
+      "row": 3,
+      "col": 2,
+      "filename": "Enemies_Master_r3_c2.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        31,
+        45,
+        315,
+        323
+      ]
+    },
+    {
+      "index": 21,
+      "row": 3,
+      "col": 3,
+      "filename": "Enemies_Master_r3_c3.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        39,
+        318,
+        323
+      ]
+    },
+    {
+      "index": 22,
+      "row": 3,
+      "col": 4,
+      "filename": "Enemies_Master_r3_c4.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        17,
+        119,
+        322,
+        325
+      ]
+    },
+    {
+      "index": 23,
+      "row": 3,
+      "col": 5,
+      "filename": "Enemies_Master_r3_c5.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        25,
+        191,
+        328,
+        330
+      ]
+    },
+    {
+      "index": 24,
+      "row": 4,
+      "col": 0,
+      "filename": "Enemies_Master_r4_c0.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        12,
+        152,
+        323,
+        325
+      ]
+    },
+    {
+      "index": 25,
+      "row": 4,
+      "col": 1,
+      "filename": "Enemies_Master_r4_c1.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        6,
+        144,
+        328,
+        319
+      ]
+    },
+    {
+      "index": 26,
+      "row": 4,
+      "col": 2,
+      "filename": "Enemies_Master_r4_c2.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        12,
+        149,
+        328,
+        324
+      ]
+    },
+    {
+      "index": 27,
+      "row": 4,
+      "col": 3,
+      "filename": "Enemies_Master_r4_c3.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        13,
+        133,
+        327,
+        315
+      ]
+    },
+    {
+      "index": 28,
+      "row": 4,
+      "col": 4,
+      "filename": "Enemies_Master_r4_c4.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        121,
+        331,
+        295
+      ]
+    },
+    {
+      "index": 29,
+      "row": 4,
+      "col": 5,
+      "filename": "Enemies_Master_r4_c5.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        17,
+        142,
+        322,
+        325
+      ]
+    },
+    {
+      "index": 30,
+      "row": 5,
+      "col": 0,
+      "filename": "Enemies_Master_r5_c0.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        14,
+        142,
+        320,
+        324
+      ]
+    },
+    {
+      "index": 31,
+      "row": 5,
+      "col": 1,
+      "filename": "Enemies_Master_r5_c1.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        11,
+        83,
+        326,
+        286
+      ]
+    },
+    {
+      "index": 32,
+      "row": 5,
+      "col": 2,
+      "filename": "Enemies_Master_r5_c2.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        14,
+        156,
+        330,
+        326
+      ]
+    },
+    {
+      "index": 33,
+      "row": 5,
+      "col": 3,
+      "filename": "Enemies_Master_r5_c3.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        20,
+        132,
+        313,
+        322
+      ]
+    },
+    {
+      "index": 34,
+      "row": 5,
+      "col": 4,
+      "filename": "Enemies_Master_r5_c4.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        14,
+        157,
+        326,
+        322
+      ]
+    },
+    {
+      "index": 35,
+      "row": 5,
+      "col": 5,
+      "filename": "Enemies_Master_r5_c5.png",
+      "width": 341,
+      "height": 341,
+      "chromaKeyed": true,
+      "bbox": [
+        11,
+        225,
+        327,
+        330
+      ]
+    }
+  ]
+}

@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CHRONO-ECHO // 时序回响</title>
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="CHRONO-ECHO game canvas"></canvas>
+
+      <!-- Top Minimal HUD Bar (hidden on title) -->
+      <header id="hud" class="hud hidden" aria-label="游戏状态栏">
+        <div class="hud-group hud-left">
+          <span id="style" class="mono"></span>
+          <div class="hud-chip">
+            <span class="hud-label">STAGE</span>
+            <span id="hud-stage" class="hud-value">01</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-label">TIME</span>
+            <span id="hud-timer" class="hud-value mono">00:00.00</span>
+          </div>
+          <div class="hud-chip hud-rank-chip">
+            <span class="hud-label">RANK</span>
+            <span id="hud-rank" class="rank-badge rank-s">S</span>
+          </div>
+        </div>
+
+        <div class="hud-group hud-center">
+          <div class="hud-meter" aria-label="时序回响槽">
+            <span class="hud-label">ECHO</span>
+            <div class="meter-track">
+              <div id="echo-gauge-fill" class="meter-fill echo-fill"></div>
+            </div>
+          </div>
+          <div class="hud-pips-wrap" aria-label="生命值">
+            <span class="hud-label">HP</span>
+            <div id="hp-pips" class="hp-pips"></div>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-label">DASH</span>
+            <span id="dash-indicator" class="dash-indicator ready">READY</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-label">PARRY</span>
+            <span id="parry-count" class="hud-value mono accent-cyan">0</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-label">DEATH</span>
+            <span id="death-count" class="hud-value mono accent-vermilion">0</span>
+          </div>
+        </div>
+
+        <div class="hud-group hud-right">
+          <button id="btn-mute" type="button" class="icon-btn" title="静音切换 (M)">
+            <span>M</span> 音效
+          </button>
+          <button id="btn-xray" type="button" class="icon-btn" title="技术 X-Ray (F2)">
+            <span>F2</span> X-Ray
+          </button>
+          <button id="btn-editor" type="button" class="icon-btn" title="关卡编辑器 (F3)">
+            <span>F3</span> 编辑器
+          </button>
+          <button id="btn-restart" type="button" class="icon-btn" title="重开当前关卡 (R)">
+            <span>R</span> 重开
+          </button>
+          <button id="btn-pause" type="button" class="icon-btn" title="暂停 (Esc)">
+            <span>Esc</span> 暂停
+          </button>
+        </div>
+      </header>
+
+      <!-- Boss HP Bar (hidden unless boss active) -->
+      <section id="boss-hud" class="boss-hud hidden" aria-label="Boss 状态">
+        <div class="boss-header">
+          <div class="boss-title-wrap">
+            <span class="boss-name">ARCHON-0 // 墨骸执行者</span>
+            <span id="boss-phase" class="boss-phase">PHASE I</span>
+          </div>
+          <span id="boss-status" class="boss-status">SHIELD</span>
+        </div>
+        <div class="boss-track">
+          <div id="boss-hp-fill" class="boss-hp-fill"></div>
+        </div>
+      </section>
+
+      <!-- Title Screen Overlay -->
+      <section id="title-screen" class="overlay title-screen" aria-label="主界面">
+        <div class="title-card glass-panel">
+          <div class="title-emblem">
+            <span class="eyebrow">CYBER-INK DETERMINISTIC ACTION PLATFORMER</span>
+            <h1 class="game-title">CHRONO-ECHO</h1>
+            <p class="game-subtitle">时序回响 // 赛博水墨动作平台</p>
+          </div>
+
+          <div class="control-strip" aria-label="基础操作">
+            <span><kbd>A/D</kbd> 或 <kbd>←/→</kbd> 移动</span>
+            <span><kbd>W/Space</kbd> 跳跃</span>
+            <span><kbd>Shift/K</kbd> 冲刺</span>
+            <span><kbd>J/LMB</kbd> 斩击/弹反</span>
+            <span><kbd>E/RMB</kbd> 释放回响</span>
+            <span><kbd>F2</kbd> X-Ray</span>
+            <span><kbd>F3</kbd> 编辑器</span>
+          </div>
+
+          <div class="stage-section">
+            <label class="mode-picker">挑战模式
+              <select id="challenge">
+                <option value="standard">标准模式</option>
+                <option value="glass_cannon">一刀修罗 · 1 HP</option>
+                <option value="turbo">超频速通 · 1.25×</option>
+              </select>
+            </label>
+            <div class="section-heading">
+              <span>选择关卡</span>
+              <span class="hint-text">支持键盘/点击快速开局</span>
+            </div>
+            <div id="stage-grid" class="stage-grid" role="list"></div>
+          </div>
+
+          <div class="title-actions">
+            <button id="btn-start" type="button" class="btn btn-primary">开始闯关</button>
+            <button id="btn-open-pitch" type="button" class="btn btn-secondary">面试宣讲指南</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="pause-screen" class="overlay hidden" aria-label="暂停菜单">
+        <div class="modal-card glass-panel">
+          <span class="eyebrow">SYSTEM PAUSED</span>
+          <h2 class="overlay-title">已暂停</h2>
+          <div class="menu-stack">
+            <button id="btn-resume" type="button" class="btn btn-primary">继续游戏</button>
+            <button id="btn-pause-restart" type="button" class="btn btn-secondary">重新开始本关</button>
+            <button id="btn-pause-stages" type="button" class="btn btn-secondary">返回关卡选择</button>
+            <button id="btn-pause-xray" type="button" class="btn btn-secondary">切换技术 X-Ray</button>
+            <button id="btn-pause-editor" type="button" class="btn btn-secondary">打开关卡编辑器</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Stage Clear / Victory Overlay -->
+      <section id="victory-screen" class="overlay hidden" aria-label="通关结算">
+        <div class="modal-card victory-card glass-panel">
+          <span class="eyebrow">TIMELINE SYNCHRONIZED</span>
+          <div class="victory-header">
+            <div>
+              <h2 class="overlay-title">关卡同步完成</h2>
+              <p id="victory-stage" class="victory-stage">Stage 01</p>
+            </div>
+            <div class="victory-rank-wrap">
+              <span id="victory-rank" class="rank-badge rank-lg rank-s">S</span>
+              <span id="victory-best" class="best-badge hidden">NEW BEST</span>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-cell">
+              <span class="stat-label">通关用时</span>
+              <span id="victory-time" class="stat-value mono">00:00.00</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">目标时间</span>
+              <span id="victory-par" class="stat-value mono">00:00.00</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">成功弹反</span>
+              <span id="victory-parries" class="stat-value mono accent-cyan">0</span>
+            </div>
+            <div class="stat-cell">
+              <span class="stat-label">死亡次数</span>
+              <span id="victory-deaths" class="stat-value mono accent-vermilion">0</span>
+            </div>
+          </div>
+
+          <div class="victory-actions">
+            <button id="btn-next-stage" type="button" class="btn btn-primary">下一关</button>
+            <button id="btn-retry-stage" type="button" class="btn btn-secondary">再战一次</button>
+            <button id="btn-victory-title" type="button" class="btn btn-secondary">返回主界面</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tech X-Ray Telemetry Panel (hidden by default) -->
+      <aside id="xray-panel" class="xray-panel glass-panel hidden" aria-label="技术 X-Ray 遥测面板">
+        <div class="xray-header">
+          <div>
+            <span class="eyebrow">TECH X-RAY</span>
+            <h2 class="xray-title">确定性与性能遥测</h2>
+          </div>
+          <span id="tel-tick" class="mono accent-cyan">T: 0</span>
+        </div>
+
+        <dl class="tel-grid mono">
+          <div class="tel-item">
+            <dt>FPS</dt>
+            <dd id="tel-fps">60</dd>
+          </div>
+          <div class="tel-item">
+            <dt>Step P50</dt>
+            <dd id="tel-p50">0.00ms</dd>
+          </div>
+          <div class="tel-item">
+            <dt>Step P99</dt>
+            <dd id="tel-p99">0.00ms</dd>
+          </div>
+          <div class="tel-item">
+            <dt>Substeps</dt>
+            <dd id="tel-steps">0</dd>
+          </div>
+          <div class="tel-item">
+            <dt>Bullets</dt>
+            <dd id="tel-pool-bullets">0/0</dd>
+          </div>
+          <div class="tel-item">
+            <dt>Particles</dt>
+            <dd id="tel-pool-particles">0/0</dd>
+          </div>
+          <div class="tel-item">
+            <dt>Entities</dt>
+            <dd id="tel-entities">0</dd>
+          </div>
+          <div class="tel-item tel-span-2">
+            <dt>State Hash</dt>
+            <dd id="tel-hash">0x00000000</dd>
+          </div>
+        </dl>
+
+        <button id="btn-verify-det" type="button" class="btn btn-secondary btn-block">
+          验证 30/60/144Hz 确定性
+        </button>
+        <div id="det-report" class="det-report mono" aria-live="polite">
+          点击按钮执行跨帧率固定步长回放校验。
+        </div>
+      </aside>
+
+      <!-- Live Level Editor Toolbar (hidden by default) -->
+      <section id="editor-bar" class="editor-bar glass-panel hidden" aria-label="实时关卡编辑器工具栏">
+        <div class="editor-tools" role="toolbar" aria-label="图块与实体工具">
+          <button type="button" class="tool-btn" data-tool="solid">实体墙</button>
+          <button type="button" class="tool-btn" data-tool="oneway">单向台</button>
+          <button type="button" class="tool-btn" data-tool="spike">尖刺</button>
+          <button type="button" class="tool-btn" data-tool="erase">擦除</button>
+          <span class="tool-divider" aria-hidden="true"></span>
+          <button type="button" class="tool-btn" data-tool="plate">踏板</button>
+          <button type="button" class="tool-btn" data-tool="gate">闸门</button>
+          <button type="button" class="tool-btn" data-tool="crystal">回响晶</button>
+          <span class="tool-divider" aria-hidden="true"></span>
+          <button type="button" class="tool-btn" data-tool="turret">炮塔</button>
+          <button type="button" class="tool-btn" data-tool="shield">盾兵</button>
+          <button type="button" class="tool-btn" data-tool="stalker">潜影</button>
+          <span class="tool-divider" aria-hidden="true"></span>
+          <button type="button" class="tool-btn" data-tool="spawn">起点</button>
+          <button type="button" class="tool-btn" data-tool="goal">终点</button>
+        </div>
+
+        <div class="editor-actions">
+          <span id="editor-status" class="editor-status mono">编辑模式 // 左键放置</span>
+          <button id="btn-editor-play" type="button" class="btn btn-primary btn-sm">试玩</button>
+          <button id="btn-editor-reset" type="button" class="btn btn-secondary btn-sm">重置</button>
+          <button id="btn-editor-json" type="button" class="btn btn-secondary btn-sm">JSON 导入/导出</button>
+          <button id="btn-editor-exit" type="button" class="btn btn-secondary btn-sm">退出编辑器</button>
+        </div>
+      </section>
+
+      <!-- Toast Notification Bar -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- Native Modal: JSON Import / Export -->
+    <dialog id="json-dialog" closedby="any" aria-labelledby="json-dialog-title">
+      <div class="dialog-inner">
+        <h1 id="json-dialog-title">关卡 JSON 导入 / 导出</h1>
+        <p class="dialog-desc">支持 Schema 校验与边界安全检查，可直接粘贴自定义关卡 JSON。</p>
+        <textarea
+          id="json-textarea"
+          spellcheck="false"
+          rows="12"
+          aria-label="Level JSON"
+        ></textarea>
+        <p id="json-feedback" class="json-feedback mono" role="status" aria-live="polite"></p>
+        <div class="dialog-actions">
+          <button id="btn-json-export" type="button" class="btn btn-secondary">导出当前</button>
+          <button id="btn-json-copy" type="button" class="btn btn-secondary">复制</button>
+          <button id="btn-json-sample" type="button" class="btn btn-secondary">载入示例</button>
+          <button id="btn-json-import" type="button" class="btn btn-primary" autofocus>导入并校验</button>
+          <form method="dialog">
+            <button type="submit" value="close" class="btn btn-ghost">关闭</button>
+          </form>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Native Modal: Interview Pitch Guide -->
+    <dialog id="pitch-dialog" closedby="any" aria-labelledby="pitch-dialog-title">
+      <div class="dialog-inner">
+        <h1 id="pitch-dialog-title">面试宣讲速览</h1>
+        <p class="dialog-desc">建议按以下 4 步展示《CHRONO-ECHO // 时序回响》的核心技术与手感设计：</p>
+        <ol class="pitch-list">
+          <li>
+            <strong>核心玩法</strong>：演示跳跃缓冲、土狼时间、冲刺残影、精确弹反与「时序回响」分身协作踩踏板/破盾。
+          </li>
+          <li>
+            <strong>X-Ray 与确定性自证</strong>：按 <kbd>F2</kbd> 打开遥测面板，点击「验证 30/60/144Hz 确定性」展示跨帧率哈希完全一致。
+          </li>
+          <li>
+            <strong>实时编辑器与安全校验</strong>：按 <kbd>F3</kbd> 实时放置地形/机关/敌人并立即试玩，打开 JSON 导入导出展示 Schema 与越界防御。
+          </li>
+          <li>
+            <strong>架构亮点</strong>：纯 TypeScript + Canvas 2D 零运行时依赖，固定时间步长模拟核与渲染/音频完全解耦，对象池控制 GC 抖动。
+          </li>
+        </ol>
+        <div class="dialog-actions">
+          <form method="dialog">
+            <button type="submit" value="close" class="btn btn-primary" autofocus>知道了</button>
+          </form>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

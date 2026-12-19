@@ -1,0 +1,837 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+
+namespace ChronoEcho.Core
+{
+    public readonly struct SlashHitbox
+    {
+        public readonly bool Active;
+        public readonly RectF Rect;
+        public readonly float DirX;
+        public readonly float DirY;
+        public readonly int EventId;
+        public readonly BulletOwner Owner;
+
+        public SlashHitbox(bool active, RectF rect, float dirX, float dirY, int eventId, BulletOwner owner)
+        {
+            Active = active;
+            Rect = rect;
+            DirX = dirX;
+            DirY = dirY;
+            EventId = eventId;
+            Owner = owner;
+        }
+    }
+
+    public struct PlayerDirectionOverrides
+    {
+        public float? DashMoveX;
+        public float? DashMoveY;
+        public float? SlashMoveX;
+        public float? SlashMoveY;
+    }
+
+    /// <summary>
+    /// Deterministic Celeste/Katana-Zero player movement, 8-dir dash, wall-jump, and 4-dir melee slash.
+    /// Exact C# port of TypeScript src/game/player.ts.
+    /// </summary>
+    public sealed class PlayerController
+    {
+        private const float Gravity = 1650f;
+        private const float FallGravityMult = 1.25f;
+        private const float MaxFallSpeed = 660f;
+        private const float WallSlideMaxFall = 125f;
+
+        private const float RunSpeed = 240f;
+        private const float GroundAccel = 2600f;
+        private const float GroundDecel = 2800f;
+        private const float AirAccel = 1800f;
+        private const float AirDecel = 1200f;
+
+        private const float JumpVy = -595f;
+        private const float JumpCutMult = 0.48f;
+        private const float JumpCutThreshold = -120f;
+        private const float EchoBounceVy = -635f;
+
+        private const float WallJumpVx = 310f;
+        private const float WallJumpVy = -550f;
+        private const int WallJumpLockTicksMax = 12;
+
+        private const float DashSpeed = 560f;
+        private const int DashDurationTicks = 18;
+        private const int DashCooldownTicksMax = 14;
+
+        private const int SlashDurationTicks = 14;
+        private const int SlashCooldownTicksMax = 24;
+        private const float SlashReachW = 48f;
+        private const float SlashReachH = 44f;
+
+        private const int InvulnDurationTicks = 72;
+        private const int DropThroughTicksMax = 10;
+
+        private const float InvSqrt2 = 0.7071067811865475f;
+
+        public float X;
+        public float Y;
+        public float PrevX;
+        public float PrevY;
+        public float Vx;
+        public float Vy;
+        public readonly float W = GameConstants.PlayerW;
+        public readonly float H = GameConstants.PlayerH;
+        public int Facing = 1;
+        public PlayerAnimState Anim = PlayerAnimState.Idle;
+        public int Hp = 3;
+        public int MaxHp = 3;
+        public bool Grounded;
+        public int OnWall;
+        public bool DashReady = true;
+        public bool Dashing;
+        public int DashTicks;
+        public int DashCooldownTicks;
+        public float DashDirX = 1f;
+        public float DashDirY;
+        public int SlashTicks;
+        public int SlashCooldownTicks;
+        public float SlashDirX = 1f;
+        public float SlashDirY;
+        public float SlashAngle;
+        public int SlashEventId;
+        public int NextSlashId;
+        public int InvulnTicks;
+        public bool Alive = true;
+        public int CoyoteTicks;
+        public int JumpBufferTicks;
+        public int WallJumpLockTicks;
+        public float SquashX = 1f;
+        public float SquashY = 1f;
+        public bool LastCornerNudge;
+
+        private bool _jumpCutAllowed;
+        private int _dropThroughTicks;
+
+        public PlayerController(float spawnX, float spawnY, ChallengeModifier challenge = ChallengeModifier.Standard)
+        {
+            MaxHp = challenge == ChallengeModifier.GlassCannon ? 1 : 3;
+            Reset(spawnX, spawnY);
+        }
+
+        public void Reset(float spawnX, float spawnY)
+        {
+            X = spawnX;
+            Y = spawnY;
+            PrevX = spawnX;
+            PrevY = spawnY;
+            Vx = 0f;
+            Vy = 0f;
+            Facing = 1;
+            Anim = PlayerAnimState.Idle;
+            Hp = MaxHp;
+            Grounded = false;
+            OnWall = 0;
+            DashReady = true;
+            Dashing = false;
+            DashTicks = 0;
+            DashCooldownTicks = 0;
+            DashDirX = 1f;
+            DashDirY = 0f;
+            SlashTicks = 0;
+            SlashCooldownTicks = 0;
+            SlashDirX = 1f;
+            SlashDirY = 0f;
+            SlashAngle = 0f;
+            SlashEventId = 0;
+            NextSlashId = 0;
+            InvulnTicks = 0;
+            Alive = true;
+            CoyoteTicks = 0;
+            JumpBufferTicks = 0;
+            WallJumpLockTicks = 0;
+            SquashX = 1f;
+            SquashY = 1f;
+            LastCornerNudge = false;
+            _jumpCutAllowed = false;
+            _dropThroughTicks = 0;
+        }
+
+        public void Step(
+            InputFrame input,
+            LevelData level,
+            IReadOnlyList<SolidRect> closedGates,
+            List<GameEvent> events,
+            float slowScale = 1f,
+            PlayerDirectionOverrides? directionOverrides = null)
+        {
+            PrevX = X;
+            PrevY = Y;
+            LastCornerNudge = false;
+
+            // Smooth squash & stretch recovery.
+            SquashX += (1f - SquashX) * 0.2f;
+            SquashY += (1f - SquashY) * 0.2f;
+            if (Math.Abs(1f - SquashX) < 0.005f)
+            {
+                SquashX = 1f;
+            }
+            if (Math.Abs(1f - SquashY) < 0.005f)
+            {
+                SquashY = 1f;
+            }
+
+            if (!Alive)
+            {
+                Anim = PlayerAnimState.Dead;
+                return;
+            }
+
+            float scale = Clamp(slowScale, 0.05f, 1f);
+            float dt = GameConstants.FixedDtF * scale;
+
+            if (InvulnTicks > 0)
+            {
+                InvulnTicks--;
+            }
+            if (DashCooldownTicks > 0)
+            {
+                DashCooldownTicks--;
+            }
+            if (SlashTicks > 0)
+            {
+                SlashTicks--;
+            }
+            if (SlashCooldownTicks > 0)
+            {
+                SlashCooldownTicks--;
+            }
+            if (WallJumpLockTicks > 0)
+            {
+                WallJumpLockTicks--;
+            }
+            if (_dropThroughTicks > 0)
+            {
+                _dropThroughTicks--;
+            }
+
+            if (Grounded)
+            {
+                CoyoteTicks = GameConstants.CoyoteTicks;
+            }
+            else if (CoyoteTicks > 0)
+            {
+                CoyoteTicks--;
+            }
+
+            if (input.JumpPressed)
+            {
+                JumpBufferTicks = GameConstants.JumpBufferTicks;
+            }
+            else if (JumpBufferTicks > 0)
+            {
+                JumpBufferTicks--;
+            }
+
+            float moveX = Clamp(input.MoveX, -1f, 1f);
+            float moveY = Clamp(input.MoveY, -1f, 1f);
+
+            if (!Dashing && WallJumpLockTicks == 0)
+            {
+                if (moveX > 0.1f)
+                {
+                    Facing = 1;
+                }
+                else if (moveX < -0.1f)
+                {
+                    Facing = -1;
+                }
+            }
+
+            // Melee slash trigger (4-way directional support).
+            if (input.SlashPressed && SlashCooldownTicks == 0)
+            {
+                float slashX = directionOverrides.HasValue && directionOverrides.Value.SlashMoveX.HasValue
+                    ? Clamp(directionOverrides.Value.SlashMoveX.Value, -1f, 1f)
+                    : moveX;
+                float slashY = directionOverrides.HasValue && directionOverrides.Value.SlashMoveY.HasValue
+                    ? Clamp(directionOverrides.Value.SlashMoveY.Value, -1f, 1f)
+                    : moveY;
+
+                float dirX = 0f;
+                float dirY = 0f;
+                if (slashY < -0.5f && Math.Abs(slashY) >= Math.Abs(slashX))
+                {
+                    dirY = -1f;
+                }
+                else if (slashY > 0.5f && Math.Abs(slashY) >= Math.Abs(slashX))
+                {
+                    dirY = 1f;
+                }
+                else if (slashX > 0.1f)
+                {
+                    dirX = 1f;
+                }
+                else if (slashX < -0.1f)
+                {
+                    dirX = -1f;
+                }
+                else
+                {
+                    dirX = Facing;
+                }
+
+                SlashDirX = dirX;
+                SlashDirY = dirY;
+                SlashAngle = (float)Math.Atan2(dirY, dirX);
+                SlashTicks = SlashDurationTicks;
+                SlashCooldownTicks = SlashCooldownTicksMax;
+                NextSlashId++;
+                SlashEventId = NextSlashId;
+
+                events.Add(new GameEvent
+                {
+                    Type = GameEventType.Slash,
+                    X = X + W * 0.5f,
+                    Y = Y + H * 0.5f,
+                    DirX = dirX,
+                    DirY = dirY,
+                    FromEcho = false,
+                });
+            }
+
+            // 8-direction dash trigger.
+            if (input.DashPressed && DashReady && DashCooldownTicks == 0 && !Dashing)
+            {
+                float dashX = directionOverrides.HasValue && directionOverrides.Value.DashMoveX.HasValue
+                    ? Clamp(directionOverrides.Value.DashMoveX.Value, -1f, 1f)
+                    : moveX;
+                float dashY = directionOverrides.HasValue && directionOverrides.Value.DashMoveY.HasValue
+                    ? Clamp(directionOverrides.Value.DashMoveY.Value, -1f, 1f)
+                    : moveY;
+
+                float dx = dashX > 0.2f ? 1f : (dashX < -0.2f ? -1f : 0f);
+                float dy = dashY > 0.2f ? 1f : (dashY < -0.2f ? -1f : 0f);
+                if (dx == 0f && dy == 0f)
+                {
+                    dx = Facing;
+                    dy = 0f;
+                }
+                if (dx != 0f && dy != 0f)
+                {
+                    dx *= InvSqrt2;
+                    dy *= InvSqrt2;
+                }
+
+                Dashing = true;
+                DashReady = false;
+                DashTicks = DashDurationTicks;
+                DashDirX = dx;
+                DashDirY = dy;
+                if (dx > 0.1f)
+                {
+                    Facing = 1;
+                }
+                else if (dx < -0.1f)
+                {
+                    Facing = -1;
+                }
+
+                Vx = dx * DashSpeed;
+                Vy = dy * DashSpeed;
+                CoyoteTicks = 0;
+                _jumpCutAllowed = false;
+
+                if (Math.Abs(dx) >= Math.Abs(dy))
+                {
+                    SquashX = 1.35f;
+                    SquashY = 0.72f;
+                }
+                else
+                {
+                    SquashX = 0.72f;
+                    SquashY = 1.35f;
+                }
+
+                events.Add(new GameEvent
+                {
+                    Type = GameEventType.Dash,
+                    X = X + W * 0.5f,
+                    Y = Y + H * 0.5f,
+                    DirX = dx,
+                    DirY = dy,
+                });
+            }
+
+            if (Dashing)
+            {
+                Vx = DashDirX * DashSpeed;
+                Vy = DashDirY * DashSpeed;
+                DashTicks--;
+                if (DashTicks <= 0)
+                {
+                    Dashing = false;
+                    DashCooldownTicks = DashCooldownTicksMax;
+                    Vx *= 0.55f;
+                    if (Vy < 0f)
+                    {
+                        Vy *= 0.5f;
+                    }
+                }
+            }
+            else
+            {
+                // Drop through one-way platform when holding down + pressing jump on a one-way ledge.
+                bool droppedThrough = false;
+                if (Grounded && moveY > 0.65f && input.JumpPressed && IsStandingOnlyOnOneWay(level, closedGates))
+                {
+                    _dropThroughTicks = DropThroughTicksMax;
+                    Grounded = false;
+                    CoyoteTicks = 0;
+                    JumpBufferTicks = 0;
+                    Y += 2f;
+                    droppedThrough = true;
+                }
+
+                // Jump & wall-jump resolution.
+                if (!droppedThrough && JumpBufferTicks > 0)
+                {
+                    if (CoyoteTicks > 0)
+                    {
+                        Vy = JumpVy;
+                        Grounded = false;
+                        CoyoteTicks = 0;
+                        JumpBufferTicks = 0;
+                        _jumpCutAllowed = true;
+                        SquashX = 0.76f;
+                        SquashY = 1.28f;
+                        events.Add(new GameEvent
+                        {
+                            Type = GameEventType.Jump,
+                            X = X + W * 0.5f,
+                            Y = Y + H,
+                        });
+                    }
+                    else if (OnWall != 0)
+                    {
+                        int wallDir = OnWall;
+                        Vx = -wallDir * WallJumpVx;
+                        Vy = WallJumpVy;
+                        Facing = -wallDir;
+                        WallJumpLockTicks = WallJumpLockTicksMax;
+                        JumpBufferTicks = 0;
+                        _jumpCutAllowed = true;
+                        SquashX = 0.78f;
+                        SquashY = 1.26f;
+                        events.Add(new GameEvent
+                        {
+                            Type = GameEventType.WallJump,
+                            X = X + (wallDir == 1 ? W : 0f),
+                            Y = Y + H * 0.5f,
+                            WallDir = wallDir,
+                        });
+                    }
+                }
+
+                // Variable jump height cut on early release.
+                if (!input.JumpHeld && _jumpCutAllowed && Vy < JumpCutThreshold)
+                {
+                    Vy *= JumpCutMult;
+                    _jumpCutAllowed = false;
+                }
+
+                // Horizontal acceleration & deceleration.
+                if (WallJumpLockTicks == 0)
+                {
+                    float targetVx = moveX * RunSpeed;
+                    bool accelerating =
+                        Math.Abs(moveX) > 0.05f &&
+                        (SignF(moveX) == SignF(Vx) || Math.Abs(Vx) < 1f);
+                    float rate = Grounded
+                        ? (accelerating ? GroundAccel : GroundDecel)
+                        : (accelerating ? AirAccel : AirDecel);
+                    Vx = MoveToward(Vx, targetVx, rate * dt);
+                }
+
+                // Gravity & wall-slide cap.
+                float grav = Vy > 0f ? Gravity * FallGravityMult : Gravity;
+                Vy += grav * dt;
+
+                if (!Grounded && OnWall != 0 && Vy > 0f && moveX * OnWall >= -0.1f)
+                {
+                    if (Vy > WallSlideMaxFall)
+                    {
+                        Vy = WallSlideMaxFall;
+                    }
+                }
+                else if (Vy > MaxFallSpeed)
+                {
+                    Vy = MaxFallSpeed;
+                }
+            }
+
+            bool wasGrounded = Grounded;
+            float preImpactVy = Vy;
+            bool dropOneWay = _dropThroughTicks > 0 || (!Grounded && moveY > 0.65f);
+
+            MoveResult result = Physics2D.MoveAndCollide(
+                level,
+                closedGates,
+                new RectF(X, Y, W, H),
+                Vx,
+                Vy,
+                dt,
+                dropOneWay);
+
+            X = result.X;
+            Y = result.Y;
+            Vx = result.Vx;
+            Vy = result.Vy;
+            Grounded = result.Grounded;
+            OnWall = result.OnWall;
+            LastCornerNudge = result.CornerCorrected;
+
+            if (Grounded)
+            {
+                _jumpCutAllowed = false;
+                if (!Dashing)
+                {
+                    DashReady = true;
+                }
+                if (!wasGrounded)
+                {
+                    float intensity = Clamp(preImpactVy / MaxFallSpeed, 0.15f, 1f);
+                    SquashX = 1f + 0.25f * intensity;
+                    SquashY = 1f - 0.22f * intensity;
+                    events.Add(new GameEvent
+                    {
+                        Type = GameEventType.Land,
+                        X = X + W * 0.5f,
+                        Y = Y + H,
+                        Intensity = intensity,
+                    });
+                }
+            }
+
+            if (result.HitCeiling)
+            {
+                _jumpCutAllowed = false;
+            }
+
+            UpdateAnimState();
+        }
+
+        public RectF GetRect()
+        {
+            return new RectF(X, Y, W, H);
+        }
+
+        public SlashHitbox GetSlashHitbox()
+        {
+            float cx = X + W * 0.5f;
+            float cy = Y + H * 0.5f;
+            RectF rect;
+
+            if (Math.Abs(SlashDirX) >= Math.Abs(SlashDirY))
+            {
+                if (SlashDirX >= 0f)
+                {
+                    rect = new RectF(
+                        X + W * 0.35f,
+                        cy - SlashReachH * 0.5f,
+                        SlashReachW,
+                        SlashReachH);
+                }
+                else
+                {
+                    rect = new RectF(
+                        X + W * 0.65f - SlashReachW,
+                        cy - SlashReachH * 0.5f,
+                        SlashReachW,
+                        SlashReachH);
+                }
+            }
+            else if (SlashDirY < 0f)
+            {
+                rect = new RectF(
+                    cx - SlashReachH * 0.5f,
+                    Y + H * 0.65f - SlashReachW,
+                    SlashReachH,
+                    SlashReachW);
+            }
+            else
+            {
+                rect = new RectF(
+                    cx - SlashReachH * 0.5f,
+                    Y + H * 0.35f,
+                    SlashReachH,
+                    SlashReachW);
+            }
+
+            return new SlashHitbox(
+                Alive && SlashTicks > 0,
+                rect,
+                SlashDirX,
+                SlashDirY,
+                SlashEventId,
+                BulletOwner.Player);
+        }
+
+        public void RefreshDash()
+        {
+            DashReady = true;
+            DashCooldownTicks = 0;
+        }
+
+        public void ApplyEchoBounce()
+        {
+            Vy = EchoBounceVy;
+            Grounded = false;
+            DashReady = true;
+            Dashing = false;
+            DashTicks = 0;
+            CoyoteTicks = 0;
+            _jumpCutAllowed = false;
+            SquashX = 0.72f;
+            SquashY = 1.34f;
+            UpdateAnimState();
+        }
+
+        public bool Damage(int amount, List<GameEvent> events, float? knockX = null)
+        {
+            if (!Alive || InvulnTicks > 0 || amount <= 0)
+            {
+                return false;
+            }
+
+            Hp = Math.Max(0, Hp - amount);
+            if (Hp <= 0)
+            {
+                Kill(events);
+                return true;
+            }
+
+            InvulnTicks = InvulnDurationTicks;
+            Dashing = false;
+            DashTicks = 0;
+            if (knockX.HasValue && knockX.Value != 0f)
+            {
+                Vx = SignF(knockX.Value) * 260f;
+            }
+            Vy = Math.Min(Vy, -240f);
+            SquashX = 1.25f;
+            SquashY = 0.78f;
+
+            events.Add(new GameEvent
+            {
+                Type = GameEventType.PlayerHit,
+                X = X + W * 0.5f,
+                Y = Y + H * 0.5f,
+                Intensity = Clamp((float)amount / MaxHp, 0.25f, 1f),
+            });
+
+            return false;
+        }
+
+        public void Kill(List<GameEvent> events)
+        {
+            if (!Alive)
+            {
+                return;
+            }
+            Alive = false;
+            Hp = 0;
+            Vx = 0f;
+            Vy = 0f;
+            Dashing = false;
+            DashTicks = 0;
+            SlashTicks = 0;
+            Anim = PlayerAnimState.Dead;
+            events.Add(new GameEvent
+            {
+                Type = GameEventType.PlayerDie,
+                X = X + W * 0.5f,
+                Y = Y + H * 0.5f,
+            });
+        }
+
+        public void HashInto(Fnv1aHasher h)
+        {
+            h.Float(X)
+                .Float(Y)
+                .Float(Vx)
+                .Float(Vy)
+                .Int(Facing)
+                .String(AnimToString(Anim))
+                .Int(Hp)
+                .Bool(Grounded)
+                .Int(OnWall)
+                .Bool(DashReady)
+                .Bool(Dashing)
+                .Int(DashTicks)
+                .Int(DashCooldownTicks)
+                .Float(DashDirX)
+                .Float(DashDirY)
+                .Int(SlashTicks)
+                .Int(SlashCooldownTicks)
+                .Float(SlashDirX)
+                .Float(SlashDirY)
+                .Int(SlashEventId)
+                .Int(NextSlashId)
+                .Int(InvulnTicks)
+                .Bool(Alive)
+                .Int(CoyoteTicks)
+                .Int(JumpBufferTicks)
+                .Int(WallJumpLockTicks)
+                .Bool(_jumpCutAllowed)
+                .Int(_dropThroughTicks);
+        }
+
+        public PlayerView ToView(EchoState echoState, int echoRecordTicks)
+        {
+            return new PlayerView
+            {
+                X = X,
+                Y = Y,
+                PrevX = PrevX,
+                PrevY = PrevY,
+                Vx = Vx,
+                Vy = Vy,
+                W = W,
+                H = H,
+                Facing = Facing,
+                Anim = Anim,
+                Hp = Hp,
+                MaxHp = MaxHp,
+                Grounded = Grounded,
+                OnWall = OnWall,
+                DashReady = DashReady,
+                Dashing = Dashing,
+                DashDirX = DashDirX,
+                DashDirY = DashDirY,
+                SlashTimer = SlashTicks * GameConstants.FixedDtF,
+                SlashDirX = SlashDirX,
+                SlashDirY = SlashDirY,
+                SlashAngle = SlashAngle,
+                InvulnTimer = InvulnTicks * GameConstants.FixedDtF,
+                Alive = Alive,
+                EchoState = echoState,
+                EchoRecordTicks = echoRecordTicks,
+                EchoMaxTicks = GameConstants.EchoMaxFrames,
+                CoyoteTicks = CoyoteTicks,
+                JumpBufferTicks = JumpBufferTicks,
+                SquashX = SquashX,
+                SquashY = SquashY,
+            };
+        }
+
+        internal static string AnimToString(PlayerAnimState anim)
+        {
+            switch (anim)
+            {
+                case PlayerAnimState.Idle: return "idle";
+                case PlayerAnimState.Run: return "run";
+                case PlayerAnimState.Jump: return "jump";
+                case PlayerAnimState.Fall: return "fall";
+                case PlayerAnimState.Wall: return "wall";
+                case PlayerAnimState.Dash: return "dash";
+                case PlayerAnimState.Slash: return "slash";
+                case PlayerAnimState.Dead: return "dead";
+                default: return "idle";
+            }
+        }
+
+        private void UpdateAnimState()
+        {
+            if (!Alive)
+            {
+                Anim = PlayerAnimState.Dead;
+            }
+            else if (Dashing)
+            {
+                Anim = PlayerAnimState.Dash;
+            }
+            else if (SlashTicks > 0)
+            {
+                Anim = PlayerAnimState.Slash;
+            }
+            else if (!Grounded && OnWall != 0 && Vy > 0f)
+            {
+                Anim = PlayerAnimState.Wall;
+            }
+            else if (!Grounded)
+            {
+                Anim = Vy < 0f ? PlayerAnimState.Jump : PlayerAnimState.Fall;
+            }
+            else if (Math.Abs(Vx) > 15f)
+            {
+                Anim = PlayerAnimState.Run;
+            }
+            else
+            {
+                Anim = PlayerAnimState.Idle;
+            }
+        }
+
+        private bool IsStandingOnlyOnOneWay(LevelData level, IReadOnlyList<SolidRect> closedGates)
+        {
+            const float tileSize = GameConstants.TileSize;
+            float footY = Y + H;
+            int footTy = (int)Math.Floor((double)(footY + 1f) / tileSize);
+            int minTx = (int)Math.Floor((double)(X + 1e-4f) / tileSize);
+            int maxTx = (int)Math.Floor((double)(X + W - 1e-4f) / tileSize);
+
+            bool hasOneWay = false;
+            for (int tx = minTx; tx <= maxTx; tx++)
+            {
+                TileType tile = Physics2D.GetTile(level, tx, footTy);
+                if (tile == TileType.Solid)
+                {
+                    return false;
+                }
+                if (tile == TileType.OneWay)
+                {
+                    hasOneWay = true;
+                }
+            }
+
+            if (closedGates != null)
+            {
+                for (int i = 0; i < closedGates.Count; i++)
+                {
+                    SolidRect g = closedGates[i];
+                    if (X + 1e-4f < g.X + g.W &&
+                        X + W - 1e-4f > g.X &&
+                        footY + 1f > g.Y &&
+                        footY <= g.Y + 2f)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return hasOneWay;
+        }
+
+        private static float Clamp(float v, float min, float max)
+        {
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
+        }
+
+        private static float SignF(float v)
+        {
+            if (v > 0f) return 1f;
+            if (v < 0f) return -1f;
+            return 0f;
+        }
+
+        private static float MoveToward(float current, float target, float maxDelta)
+        {
+            if (Math.Abs(target - current) <= maxDelta)
+            {
+                return target;
+            }
+            return current + SignF(target - current) * maxDelta;
+        }
+    }
+}

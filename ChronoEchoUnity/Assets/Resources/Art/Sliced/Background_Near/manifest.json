@@ -1,0 +1,50 @@
+{
+  "atlas": "Background_Near",
+  "source": "E:\\Entertainment\\game\\art_raw\\Background_Near.jpeg",
+  "cols": 1,
+  "rows": 2,
+  "cellWidth": 1817,
+  "cellHeight": 1136,
+  "chromaKeyed": true,
+  "keyedRows": [
+    0,
+    1
+  ],
+  "tolerance": 95.0,
+  "keyedPixels": 1989208,
+  "savedCount": 2,
+  "skippedCount": 0,
+  "qcSheet": "E:\\Entertainment\\game\\art_raw\\_QC\\qc_Background_Near.png",
+  "slices": [
+    {
+      "index": 0,
+      "row": 0,
+      "col": 0,
+      "filename": "Background_Near_r0_c0.png",
+      "width": 1817,
+      "height": 1136,
+      "chromaKeyed": true,
+      "bbox": [
+        0,
+        0,
+        1817,
+        1136
+      ]
+    },
+    {
+      "index": 1,
+      "row": 1,
+      "col": 0,
+      "filename": "Background_Near_r1_c0.png",
+      "width": 1817,
+      "height": 1136,
+      "chromaKeyed": true,
+      "bbox": [
+        0,
+        0,
+        1817,
+        1136
+      ]
+    }
+  ]
+}

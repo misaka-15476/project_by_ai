@@ -1,0 +1,1139 @@
+using System;
+using System.Collections.Generic;
+using ChronoEcho.Core;
+using UnityEngine;
+
+namespace ChronoEcho.Presentation
+{
+    /// <summary>
+    /// Pure presentation layer consuming readonly WorldView + interpolation alpha + GameEvents.
+    /// Renders tilemap, props, player + 6-node Verlet scarf, Chrono-Echo + path trail,
+    /// enemies, ARCHON-0 Boss (with shield & lance telegraph), pooled bullets, pooled VFX particles,
+    /// and optional runtime X-Ray debug lines.
+    /// </summary>
+    public sealed class WorldPresenter : MonoBehaviour
+    {
+        private const int ScarfNodeCount = 6;
+        private const float ScarfSegLenUnits = 5.4f / GameConstants.TileSize;
+        private const int DefaultParticleCap = 256;
+        private const int MaxXRayLines = 96;
+
+        [SerializeField] private SpriteOverrideConfig _spriteOverrides = new SpriteOverrideConfig();
+
+        private ProceduralPixelArtFactory _art;
+        private Material _lineMaterial;
+        public SpriteAnimationLibrary Animations { get; private set; }
+        private SpriteAnimationLibrary.Motion _playerMotion, _echoMotion;
+        private SpriteRenderer _scan;
+        private readonly List<(string id, string state, float start)> _enemyTimes =
+            new List<(string, string, float)>();
+        private readonly System.Random _random = new System.Random(7);
+        private float Range(float min, float max) => Mathf.Lerp(min, max, (float)_random.NextDouble());
+
+        private Transform _tilesRoot;
+        private Transform _propsRoot;
+        private Transform _actorsRoot;
+        private Transform _vfxRoot;
+        private Transform _xrayRoot;
+
+        // Cached tile renderers (rebuilt only when level grid changes)
+        private readonly List<SpriteRenderer> _tileRenderers = new List<SpriteRenderer>(512);
+        private string _builtLevelKey = string.Empty;
+
+        // Dynamic entity renderer pools (zero GC churn per frame)
+        private readonly List<float> _plateDepth = new List<float>();
+        private readonly List<SpriteRenderer> _plateRenderers = new List<SpriteRenderer>(16);
+        private readonly List<SpriteRenderer> _gateRenderers = new List<SpriteRenderer>(16);
+        private readonly List<SpriteRenderer> _crystalRenderers = new List<SpriteRenderer>(24);
+        private readonly List<SpriteRenderer> _checkpointRenderers = new List<SpriteRenderer>(16);
+        private readonly List<SpriteRenderer> _enemyRenderers = new List<SpriteRenderer>(32);
+        private readonly List<SpriteRenderer> _enemyShieldRenderers = new List<SpriteRenderer>(32);
+        private readonly List<SpriteRenderer> _bulletRenderers = new List<SpriteRenderer>(128);
+        private readonly List<LineRenderer> _xrayLines = new List<LineRenderer>(MaxXRayLines);
+
+        private SpriteRenderer _goalRenderer;
+        private SpriteRenderer _playerRenderer;
+        private SpriteRenderer _playerSlashRenderer;
+        private LineRenderer _playerScarfLine;
+
+        private SpriteRenderer _echoRenderer;
+        private SpriteRenderer _echoSlashRenderer;
+        private LineRenderer _echoScarfLine;
+        private LineRenderer _echoPathLine;
+
+        private SpriteRenderer _bossRenderer;
+        private Transform _assembly;
+        private readonly SpriteRenderer[] _parts = new SpriteRenderer[9];
+        private SpriteRenderer _bossShieldRenderer;
+        private LineRenderer _bossLanceLine;
+
+        // 6-node Verlet scarf chains (purely visual, never touches simulation state)
+        private readonly Vector2[] _playerScarfPos = new Vector2[ScarfNodeCount];
+        private readonly Vector2[] _playerScarfOld = new Vector2[ScarfNodeCount];
+        private bool _playerScarfReady;
+
+        private readonly Vector2[] _echoScarfPos = new Vector2[ScarfNodeCount];
+        private readonly Vector2[] _echoScarfOld = new Vector2[ScarfNodeCount];
+        private bool _echoScarfReady;
+
+        // Pooled burst particles (honest telemetry for F2 Tech X-Ray)
+        private struct ParticleSlot
+        {
+            public bool Active;
+            public int FxRow;
+            public Vector2 Pos;
+            public Vector2 Vel;
+            public float Life;
+            public float MaxLife;
+            public float Size;
+            public float Gravity;
+            public Color Color;
+            public SpriteRenderer Renderer;
+        }
+
+        private ParticleSlot[] _particles = Array.Empty<ParticleSlot>();
+        private int _particleActive;
+        private int _particlePeak;
+        private float _visualTime;
+        private bool _initialized;
+
+        public bool ShowXRay { get; set; }
+        public int ParticleActiveCount => _particleActive;
+        public int ParticlePeakActive => _particlePeak;
+        public int ParticleCapacity => _particles.Length;
+
+        /// <summary>
+        /// Canonical coordinate converter from simulation pixels (Y-down, 32 px/tile)
+        /// to Unity world units (Y-up, 1 unit/tile). Shared by CameraRig2D, WorldPresenter, and TechXRayGizmos.
+        /// </summary>
+        public static Vector3 WorldToUnity(float xPx, float yPx, float levelHeightPx)
+        {
+            return new Vector3(
+                xPx / GameConstants.TileSize,
+                (levelHeightPx - yPx) / GameConstants.TileSize,
+                0f);
+        }
+
+        /// <summary>
+        /// Converts a simulation AABB (top-left xPx, yPx, width wPx, height hPx) to its Unity center.
+        /// </summary>
+        public static Vector3 SimRectToUnityCenter(float xPx, float yPx, float wPx, float hPx, float levelHeightPx)
+        {
+            return WorldToUnity(xPx + wPx * 0.5f, yPx + hPx * 0.5f, levelHeightPx);
+        }
+
+        /// <summary>
+        /// Converts a simulation pixel direction/velocity vector (Y-down) to Unity space (Y-up).
+        /// </summary>
+        public static Vector2 SimDirToUnity(float dx, float dy)
+        {
+            return new Vector2(dx / GameConstants.TileSize, -dy / GameConstants.TileSize);
+        }
+
+        private void Awake()
+        {
+            EnsureInitialized();
+        }
+
+        public void EnsureInitialized()
+        {
+            if (_initialized) return;
+            _initialized = true;
+
+            _art = new ProceduralPixelArtFactory(_spriteOverrides, false);
+            Animations = new SpriteAnimationLibrary(_art);
+            Shader lineShader = Shader.Find("Sprites/Default");
+            if (lineShader == null)
+            {
+                lineShader = Shader.Find("Unlit/Color");
+            }
+            _lineMaterial = new Material(lineShader) { name = "ChronoEcho_LineMat" };
+
+            _tilesRoot = CreateChildRoot("TilesRoot");
+            _propsRoot = CreateChildRoot("PropsRoot");
+            _actorsRoot = CreateChildRoot("ActorsRoot");
+            _vfxRoot = CreateChildRoot("VfxRoot");
+            _xrayRoot = CreateChildRoot("XRayRoot");
+
+            _goalRenderer = CreateSpriteObject("ExitPortal", _propsRoot, "Props", 1, _art.GoalOpen);
+
+            _playerRenderer = CreateSpriteObject("Player_ECHO07", _actorsRoot, "Player", 10, _art.Hero);
+            _playerSlashRenderer = CreateSpriteObject("PlayerSlash", _vfxRoot, "VFX", 20, _art.SlashArc);
+            _playerSlashRenderer.gameObject.SetActive(false);
+            _playerScarfLine = CreateLineObject("PlayerScarf", _actorsRoot, "Player", 8, 0.14f, 0.04f, ProceduralPixelArtFactory.HeroCyan, ProceduralPixelArtFactory.CyanHighlight);
+            _playerScarfLine.positionCount = ScarfNodeCount;
+
+            _echoRenderer = CreateSpriteObject("ChronoEcho", _actorsRoot, "Echo", 10, _art.Echo);
+            _echoRenderer.gameObject.SetActive(false);
+            _scan = CreateSpriteObject("Scan", _echoRenderer.transform, "Echo", 11, _art.WhitePixel);
+            _scan.transform.localScale = new Vector3(0.78f, 0.035f, 1f) / _art.WhitePixel.bounds.size.x;
+            _echoSlashRenderer = CreateSpriteObject("EchoSlash", _vfxRoot, "VFX", 18, _art.SlashArc);
+            _echoSlashRenderer.color = ProceduralPixelArtFactory.EchoViolet;
+            _echoSlashRenderer.gameObject.SetActive(false);
+            _echoScarfLine = CreateLineObject("EchoScarf", _actorsRoot, "Echo", 8, 0.12f, 0.03f, ProceduralPixelArtFactory.EchoViolet, ProceduralPixelArtFactory.CyanHighlight);
+            _echoScarfLine.positionCount = ScarfNodeCount;
+            _echoScarfLine.gameObject.SetActive(false);
+
+            _echoPathLine = CreateLineObject("EchoPathTrail", _actorsRoot, "Echo", 2, 0.06f, 0.06f, new Color(0.55f, 0.35f, 0.96f, 0.45f), new Color(0.27f, 0.84f, 0.81f, 0.85f));
+            _echoPathLine.gameObject.SetActive(false);
+
+            _assembly = new GameObject("ARCHON-0").transform;
+            _assembly.SetParent(_actorsRoot, false);
+            string[] names = { "Halo", "LegR", "LegL", "ArmL", "Torso", "Head", "ArmR", "Lance", "Core" };
+            for (int i = 0; i < names.Length; i++)
+                _parts[i] = CreateSpriteObject(names[i], _assembly, "Boss", i + 2, null);
+            _bossRenderer = CreateSpriteObject("Boss_ARCHON0", _actorsRoot, "Boss", 10, _art.BossArchon);
+            _bossRenderer.gameObject.SetActive(false);
+            _bossShieldRenderer = CreateSpriteObject("BossShield", _actorsRoot, "Boss", 12, _art.ShieldArc);
+            _bossShieldRenderer.color = ProceduralPixelArtFactory.HostileVermilion;
+            _bossShieldRenderer.gameObject.SetActive(false);
+            _bossLanceLine = CreateLineObject("BossLanceTelegraph", _vfxRoot, "VFX", 25, 0.08f, 0.03f, ProceduralPixelArtFactory.HostileVermilion, ProceduralPixelArtFactory.AmberWarn);
+            _bossLanceLine.positionCount = 2;
+            _bossLanceLine.gameObject.SetActive(false);
+
+            InitParticlePool(DefaultParticleCap);
+        }
+
+        public void ResetVisuals()
+        {
+            EnsureInitialized();
+            _playerMotion = _echoMotion = default;
+            _enemyTimes.Clear();
+            _plateDepth.Clear();
+            _playerScarfReady = false;
+            _echoScarfReady = false;
+            _particleActive = 0;
+            _particlePeak = 0;
+            for (int i = 0; i < _particles.Length; i++)
+            {
+                _particles[i].Active = false;
+                if (_particles[i].Renderer != null)
+                {
+                    _particles[i].Renderer.gameObject.SetActive(false);
+                }
+            }
+        }
+
+        public void Present(WorldView view, float alpha, float dt, IReadOnlyList<GameEvent> events, CameraRig2D cameraRig)
+        {
+            if (view == null || view.Level == null) return;
+            EnsureInitialized();
+
+            float safeDt = Mathf.Clamp(dt, 0f, 0.05f);
+            _visualTime += safeDt;
+            float t = Mathf.Clamp01(alpha);
+            float levelHeightPx = view.Level.Height * GameConstants.TileSize;
+
+            EnsureTilemapBuilt(view.Level, levelHeightPx);
+            ProcessEvents(events, levelHeightPx, cameraRig);
+            UpdateParticles(safeDt);
+
+            RenderProps(view, levelHeightPx, safeDt);
+            RenderPlayer(view.Player, t, safeDt, levelHeightPx);
+            RenderEcho(view.Echo, t, safeDt, levelHeightPx);
+            RenderEnemies(view.Enemies, t, levelHeightPx);
+            RenderBoss(view.Boss, t, levelHeightPx);
+            RenderBullets(view.Bullets, t, levelHeightPx);
+            RenderXRayOverlay(view, t, levelHeightPx);
+        }
+
+        private void EnsureTilemapBuilt(LevelData level, float levelHeightPx)
+        {
+            string key = level.Id + ":" + level.Width + "x" + level.Height + ":" + ComputeQuickGridHash(level.Grid);
+            if (_builtLevelKey == key) return;
+            _builtLevelKey = key;
+
+            int needed = 0;
+            int[] grid = level.Grid ?? Array.Empty<int>();
+            for (int ty = 0; ty < level.Height; ty++)
+            {
+                int row = ty * level.Width;
+                for (int tx = 0; tx < level.Width; tx++)
+                {
+                    int idx = row + tx;
+                    if (idx < 0 || idx >= grid.Length) continue;
+                    TileType tile = (TileType)grid[idx];
+                    if (tile != TileType.Solid && tile != TileType.OneWay && tile != TileType.Spike) continue;
+
+                    SpriteRenderer sr = GetOrAddRenderer(_tileRenderers, needed, "Tile", _tilesRoot, "Tiles", tile == TileType.Spike ? 3 : 1);
+                    sr.gameObject.SetActive(true);
+                    sr.transform.position = WorldToUnity((tx + 0.5f) * GameConstants.TileSize, (ty + 0.5f) * GameConstants.TileSize, levelHeightPx);
+                    sr.transform.localScale = Vector3.one;
+                    sr.color = Color.white;
+
+                    sr.sprite = Animations.Tile(level, tx, ty, tile);
+                    sr.sortingOrder = tile == TileType.Spike ? 3 : 1;
+                    needed++;
+                }
+            }
+
+            for (int i = needed; i < _tileRenderers.Count; i++)
+            {
+                _tileRenderers[i].gameObject.SetActive(false);
+            }
+        }
+
+        private static int ComputeQuickGridHash(int[] grid)
+        {
+            if (grid == null) return 0;
+            unchecked
+            {
+                int h = 17;
+                for (int i = 0; i < grid.Length; i++)
+                {
+                    h = h * 31 + grid[i];
+                }
+                return h;
+            }
+        }
+
+        private void RenderProps(WorldView view, float levelHeightPx, float dt)
+        {
+            // Plates
+            IReadOnlyList<PlateView> plates = view.Plates;
+            for (int i = 0; i < plates.Count; i++)
+            {
+                PlateView p = plates[i];
+                SpriteRenderer sr = GetOrAddRenderer(_plateRenderers, i, "Plate", _propsRoot, "Props", 2);
+                sr.gameObject.SetActive(true);
+                float target = p.Pressed ? 2f : 0f;
+                if (_plateDepth.Count <= i) _plateDepth.Add(target);
+                _plateDepth[i] = Mathf.MoveTowards(_plateDepth[i], target, dt * 18f);
+                sr.sprite = Animations.Prop(0, Mathf.RoundToInt(_plateDepth[i]), p.Pressed ? _art.PlateOn : _art.PlateOff);
+                sr.transform.position = SimRectToUnityCenter(p.X, p.Y, p.W, p.H, levelHeightPx);
+                sr.transform.localScale = new Vector3(Mathf.Max(0.5f, p.W / GameConstants.TileSize), 1f, 1f);
+            }
+            HideTail(_plateRenderers, plates.Count);
+
+            // Gates
+            IReadOnlyList<GateView> gates = view.Gates;
+            for (int i = 0; i < gates.Count; i++)
+            {
+                GateView g = gates[i];
+                SpriteRenderer sr = GetOrAddRenderer(_gateRenderers, i, "Gate", _propsRoot, "Props", 3);
+                sr.gameObject.SetActive(true);
+                int frame = Mathf.RoundToInt(5f * Mathf.Clamp01(g.OpenAmount));
+                Sprite fallback = g.Open ? _art.GateOpen : _art.GateClosed;
+                sr.sprite = Animations.Prop(1, frame, fallback);
+                // The sliced gate already retracts inside its fixed frame.
+                float h = sr.sprite == fallback ? g.H * Mathf.Lerp(1f, 0.16f, g.OpenAmount) : g.H;
+                sr.transform.position = SimRectToUnityCenter(g.X, g.Y, g.W, h, levelHeightPx);
+                Fit(sr, g.W / GameConstants.TileSize, h / GameConstants.TileSize);
+            }
+            HideTail(_gateRenderers, gates.Count);
+
+            // Dash Crystals
+            IReadOnlyList<CrystalView> crystals = view.Crystals;
+            for (int i = 0; i < crystals.Count; i++)
+            {
+                CrystalView c = crystals[i];
+                SpriteRenderer sr = GetOrAddRenderer(_crystalRenderers, i, "Crystal", _propsRoot, "Props", 4);
+                sr.gameObject.SetActive(true);
+                sr.sprite = Animations.Prop(4, c.Active ? 0 : 1, c.Active ? _art.CrystalActive : _art.CrystalEmpty);
+                float bob = c.Active ? Mathf.Sin(_visualTime * 4.5f + i) * 0.12f : 0f;
+                Vector3 pos = WorldToUnity(c.X, c.Y, levelHeightPx);
+                sr.transform.position = new Vector3(pos.x, pos.y + bob, 0f);
+                float pulse = c.Active ? 1f + Mathf.Sin(_visualTime * 6f + i) * 0.06f : 0.72f + c.RespawnRatio * 0.25f;
+                sr.transform.localScale = new Vector3(pulse, pulse, 1f);
+            }
+            HideTail(_crystalRenderers, crystals.Count);
+
+            // Checkpoints
+            IReadOnlyList<CheckpointView> checkpoints = view.Checkpoints;
+            for (int i = 0; i < checkpoints.Count; i++)
+            {
+                CheckpointView cp = checkpoints[i];
+                SpriteRenderer sr = GetOrAddRenderer(_checkpointRenderers, i, "Checkpoint", _propsRoot, "Props", 2);
+                sr.gameObject.SetActive(true);
+                sr.sprite = Animations.Prop(2, cp.Activated ? (int)(_visualTime * 9f) % 6 : 0,
+                    cp.Activated ? _art.CheckpointOn : _art.CheckpointOff);
+                sr.transform.position = WorldToUnity(cp.X, cp.Y, levelHeightPx);
+                sr.transform.localScale = Vector3.one;
+            }
+            HideTail(_checkpointRenderers, checkpoints.Count);
+
+            // Exit Portal (sealed when Boss is alive)
+            bool sealedByBoss = view.Boss != null && view.Boss.Alive;
+            _goalRenderer.gameObject.SetActive(true);
+            _goalRenderer.sprite = Animations.Prop(3, sealedByBoss ? 0 : (int)(_visualTime * 9f) % 6,
+                sealedByBoss ? _art.GoalSealed : _art.GoalOpen);
+            _goalRenderer.transform.position = WorldToUnity(view.GoalWorld.X, view.GoalWorld.Y, levelHeightPx);
+            float goalPulse = sealedByBoss ? 1f : 1f + Mathf.Sin(_visualTime * 3.5f) * 0.03f;
+            _goalRenderer.transform.localScale = new Vector3(goalPulse, goalPulse, 1f);
+        }
+
+        private void RenderPlayer(PlayerView p, float alpha, float dt, float levelHeightPx)
+        {
+            if (p == null)
+            {
+                _playerRenderer.gameObject.SetActive(false);
+                _playerScarfLine.gameObject.SetActive(false);
+                _playerSlashRenderer.gameObject.SetActive(false);
+                return;
+            }
+
+            float px = Mathf.Lerp(p.PrevX, p.X, alpha);
+            float py = Mathf.Lerp(p.PrevY, p.Y, alpha);
+            Vector3 center = SimRectToUnityCenter(px, py, p.W, p.H, levelHeightPx);
+            int facing = p.Facing == 0 ? 1 : (p.Facing > 0 ? 1 : -1);
+
+            _playerMotion.Advance(p.Alive ? p.Anim : PlayerAnimState.Dead, dt);
+            _playerRenderer.sprite = Animations.Hero(_playerMotion, false);
+            _playerRenderer.gameObject.SetActive(p.Alive || _playerMotion.Age < 8f / 24f);
+            _playerRenderer.transform.position = center;
+            float sx = (p.SquashX > 0.05f ? p.SquashX : 1f) * facing;
+            float sy = p.SquashY > 0.05f ? p.SquashY : 1f;
+            _playerRenderer.transform.localScale = new Vector3(sx, sy, 1f);
+
+            // Invuln blink & dash glow
+            bool blinkOff = p.InvulnTimer > 0f && (Mathf.FloorToInt(_visualTime * 24f) % 2 == 0);
+            if (p.Dashing)
+            {
+                _playerRenderer.color = ProceduralPixelArtFactory.CyanHighlight;
+            }
+            else if (blinkOff)
+            {
+                _playerRenderer.color = new Color(1f, 1f, 1f, 0.35f);
+            }
+            else
+            {
+                _playerRenderer.color = Color.white;
+            }
+
+            // 6-node Verlet scarf anchored at player neck
+            Vector2 neckAnchor = new Vector2(center.x - facing * 0.14f, center.y + 0.18f);
+            UpdateVerletScarf(_playerScarfPos, _playerScarfOld, ref _playerScarfReady, neckAnchor, facing, dt);
+            _playerScarfLine.gameObject.SetActive(p.Alive);
+            if (p.Alive)
+            {
+                ApplyScarfToLine(_playerScarfLine, _playerScarfPos);
+            }
+
+            // Slash arc VFX
+            bool showSlash = p.Alive && p.SlashTimer > 0f;
+            _playerSlashRenderer.gameObject.SetActive(showSlash);
+            if (showSlash)
+            {
+                _playerSlashRenderer.sprite = Animations.Fx(0, _playerMotion.SlashFrame, _art.SlashArc);
+                Vector2 dir = SimDirToUnity(p.SlashDirX, p.SlashDirY);
+                if (dir.sqrMagnitude < 0.0001f) dir = new Vector2(facing, 0f);
+                dir.Normalize();
+                float deg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                _playerSlashRenderer.transform.position = center + new Vector3(dir.x * 0.45f, dir.y * 0.45f, 0f);
+                _playerSlashRenderer.transform.rotation = Quaternion.Euler(0f, 0f, deg);
+                _playerSlashRenderer.transform.localScale = Vector3.one * 1.15f;
+                _playerSlashRenderer.color = new Color(1f, 1f, 1f, Mathf.Clamp01(p.SlashTimer * 8f));
+            }
+        }
+
+        private void RenderEcho(EchoView echo, float alpha, float dt, float levelHeightPx)
+        {
+            if (echo == null)
+            {
+                _echoMotion = default;
+                _echoRenderer.gameObject.SetActive(false);
+                _echoScarfLine.gameObject.SetActive(false);
+                _echoSlashRenderer.gameObject.SetActive(false);
+                _echoPathLine.gameObject.SetActive(false);
+                return;
+            }
+
+            // Recorded path trail LineRenderer (shown during recording or active replay)
+            IReadOnlyList<Vec2> path = echo.RecordingPath;
+            if (path != null && path.Count >= 2)
+            {
+                _echoPathLine.gameObject.SetActive(true);
+                int stride = Mathf.Max(1, path.Count / 64);
+                int pts = (path.Count + stride - 1) / stride;
+                if (pts < 2) pts = 2;
+                _echoPathLine.positionCount = pts;
+                int outIdx = 0;
+                for (int i = 0; i < path.Count && outIdx < pts; i += stride)
+                {
+                    Vec2 pt = path[i];
+                    _echoPathLine.SetPosition(outIdx++, WorldToUnity(pt.X, pt.Y, levelHeightPx));
+                }
+                if (outIdx < pts)
+                {
+                    Vec2 last = path[path.Count - 1];
+                    _echoPathLine.SetPosition(outIdx, WorldToUnity(last.X, last.Y, levelHeightPx));
+                }
+            }
+            else
+            {
+                _echoPathLine.gameObject.SetActive(false);
+            }
+
+            if (!echo.Active)
+            {
+                _echoMotion = default;
+                _echoRenderer.gameObject.SetActive(false);
+                _echoScarfLine.gameObject.SetActive(false);
+                _echoSlashRenderer.gameObject.SetActive(false);
+                _echoScarfReady = false;
+                return;
+            }
+
+            float ex = Mathf.Lerp(echo.PrevX, echo.X, alpha);
+            float ey = Mathf.Lerp(echo.PrevY, echo.Y, alpha);
+            Vector3 center = SimRectToUnityCenter(ex, ey, echo.W, echo.H, levelHeightPx);
+            int facing = echo.Facing == 0 ? 1 : (echo.Facing > 0 ? 1 : -1);
+
+            _echoMotion.Advance(echo.Anim, dt);
+            _echoRenderer.sprite = Animations.Hero(_echoMotion, true);
+            _echoRenderer.gameObject.SetActive(true);
+            _echoRenderer.transform.position = center;
+            _echoRenderer.transform.localScale = new Vector3(facing, 1f, 1f);
+            float shimmer = 0.72f + Mathf.Sin(_visualTime * 18f) * 0.14f;
+            _echoRenderer.color = new Color(0.82f, 0.42f, 1f, shimmer);
+            _scan.transform.localPosition = new Vector3(0f, Mathf.Repeat(_visualTime * 1.8f, 1f) - 0.5f, 0f);
+            _scan.color = new Color(0.85f, 0.63f, 1f, shimmer * 0.7f);
+
+            Vector2 neck = new Vector2(center.x - facing * 0.14f, center.y + 0.18f);
+            UpdateVerletScarf(_echoScarfPos, _echoScarfOld, ref _echoScarfReady, neck, facing, dt);
+            _echoScarfLine.gameObject.SetActive(true);
+            ApplyScarfToLine(_echoScarfLine, _echoScarfPos);
+
+            _echoSlashRenderer.gameObject.SetActive(echo.SlashActive);
+            if (echo.SlashActive)
+            {
+                _echoSlashRenderer.sprite = Animations.Fx(0, _echoMotion.SlashFrame, _art.SlashArc);
+                Vector2 dir = SimDirToUnity(echo.SlashDirX, echo.SlashDirY);
+                if (dir.sqrMagnitude < 0.0001f) dir = new Vector2(facing, 0f);
+                dir.Normalize();
+                float deg = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                _echoSlashRenderer.transform.position = center + new Vector3(dir.x * 0.45f, dir.y * 0.45f, 0f);
+                _echoSlashRenderer.transform.rotation = Quaternion.Euler(0f, 0f, deg);
+            }
+        }
+
+        private void RenderEnemies(IReadOnlyList<EnemyView> enemies, float alpha, float levelHeightPx)
+        {
+            int count = enemies != null ? enemies.Count : 0;
+            for (int i = 0; i < count; i++)
+            {
+                EnemyView e = enemies[i];
+                SpriteRenderer sr = GetOrAddRenderer(_enemyRenderers, i, "Enemy", _actorsRoot, "Enemies", 5);
+                SpriteRenderer shieldSr = GetOrAddRenderer(_enemyShieldRenderers, i, "EnemyShieldArc", _actorsRoot, "Enemies", 7);
+
+                string state = e.Alive ? e.State : "dead";
+                if (_enemyTimes.Count <= i) _enemyTimes.Add((e.Id, state, _visualTime));
+                if (_enemyTimes[i].id != e.Id || _enemyTimes[i].state != state)
+                    _enemyTimes[i] = (e.Id, state, _visualTime);
+                float age = _visualTime - _enemyTimes[i].start;
+                if (!e.Alive && age >= 0.25f)
+                {
+                    sr.gameObject.SetActive(false);
+                    shieldSr.gameObject.SetActive(false);
+                    continue;
+                }
+
+                sr.gameObject.SetActive(true);
+                float ex = Mathf.Lerp(e.PrevX, e.X, alpha);
+                float ey = Mathf.Lerp(e.PrevY, e.Y, alpha);
+                Vector3 center = SimRectToUnityCenter(ex, ey, e.W, e.H, levelHeightPx);
+                int facing = e.Facing == 0 ? 1 : (e.Facing > 0 ? 1 : -1);
+
+                sr.sprite = Animations.Enemy(e, age);
+                sr.transform.position = center;
+                sr.transform.localScale = new Vector3(facing, 1f, 1f);
+
+                if (e.HitFlash > 0f) sr.color = ProceduralPixelArtFactory.CyanHighlight;
+                else if (e.Stunned) sr.color = ProceduralPixelArtFactory.AmberWarn;
+                else if (e.Telegraph > 0f) sr.color = Color.Lerp(Color.white, ProceduralPixelArtFactory.HostileVermilion, 0.55f);
+                else sr.color = Color.white;
+
+                bool showShield = e.Alive && e.Kind == EnemyKind.Shield && e.ShieldActive;
+                shieldSr.gameObject.SetActive(showShield);
+                if (showShield)
+                {
+                    shieldSr.sprite = Animations.Fx(7, 4 + (int)(_visualTime * 10f) % 4, _art.ShieldArc);
+                    shieldSr.transform.position = center + new Vector3(facing * 0.48f, 0f, 0f);
+                    shieldSr.transform.localScale = new Vector3(facing, 0.85f, 1f);
+                    shieldSr.color = ProceduralPixelArtFactory.HeroCyan;
+                }
+            }
+            HideTail(_enemyRenderers, count);
+            HideTail(_enemyShieldRenderers, count);
+        }
+
+        private static void Fit(SpriteRenderer sr, float width, float height)
+        {
+            Vector2 size = sr.sprite.rect.size / sr.sprite.pixelsPerUnit;
+            sr.transform.localScale = new Vector3(width / size.x, height / size.y, 1f);
+        }
+
+        private void Piece(int slot, int index, float x, float y, float size, float angle = 0f)
+        {
+            SpriteRenderer sr = _parts[slot];
+            sr.sprite = Animations.Part(index);
+            sr.transform.localPosition = new Vector3(x, y, 0f);
+            sr.transform.localRotation = Quaternion.Euler(0f, 0f, angle);
+            sr.color = _bossRenderer.color;
+            Fit(sr, size, size);
+        }
+
+        private void Assemble(BossView boss, int phase, int facing, Vector3 position)
+        {
+            bool modular = Animations.HasBody(phase);
+            _bossRenderer.gameObject.SetActive(!modular);
+            _assembly.gameObject.SetActive(modular);
+            if (!modular) return;
+            _assembly.position = position;
+            _assembly.localScale = new Vector3(facing, 1f, 1f);
+            float pulse = Mathf.Sin(_visualTime * 7f);
+            bool charge = boss.State == "telegraph_lance" || boss.State == "lance_lunge";
+            float aim = charge ? Mathf.Atan2(-Mathf.Sin(boss.LanceAngle),
+                facing * Mathf.Cos(boss.LanceAngle)) : 0.18f;
+            float reach = boss.State == "lance_lunge" ? 1.15f : 0.7f;
+            Piece(0, 12 + phase, 0f, 0.28f, 2.35f, _visualTime * (phase == 1 ? -65f : 26f));
+            Piece(1, 8, -0.22f, -0.55f, 1.05f);
+            Piece(2, 9, 0.21f, -0.55f, 1.05f);
+            Piece(3, 6 + phase, -0.43f, 0.08f, 0.91f, -10f);
+            Piece(4, phase, 0f, 0.16f, 1.1f);
+            Piece(5, 2 + phase, 0.08f, 0.74f + pulse * 0.015f, 0.69f);
+            Piece(6, 4 + phase, 0.37f, 0.08f, 0.89f, charge ? 55f : 15f);
+            Piece(7, charge ? 11 : 10, 0.48f + Mathf.Cos(aim) * reach,
+                -0.13f + Mathf.Sin(aim) * reach, 2.35f, aim * Mathf.Rad2Deg);
+            if (_parts[7].sprite == _art.WhitePixel)
+            {
+                Fit(_parts[7], 2.35f, 0.06f);
+                _parts[7].color = charge ? Color.red : Color.white;
+            }
+            _parts[8].enabled = phase == 1;
+            if (phase == 1) Piece(8, 15, 0.17f, 0.16f, 0.52f + pulse * 0.05f);
+        }
+
+        private void RenderBoss(BossView boss, float alpha, float levelHeightPx)
+        {
+            if (boss == null || !boss.Active || !boss.Alive)
+            {
+                _assembly.gameObject.SetActive(false);
+                _bossRenderer.gameObject.SetActive(false);
+                _bossShieldRenderer.gameObject.SetActive(false);
+                _bossLanceLine.gameObject.SetActive(false);
+                return;
+            }
+
+            float bx = Mathf.Lerp(boss.PrevX, boss.X, alpha);
+            float by = Mathf.Lerp(boss.PrevY, boss.Y, alpha);
+            Vector3 center = SimRectToUnityCenter(bx, by, boss.W, boss.H, levelHeightPx);
+            int facing = boss.Facing == 0 ? -1 : (boss.Facing > 0 ? 1 : -1);
+
+            Vector3 jitter = boss.StaggerTimer > 0f
+                ? new Vector3(Mathf.Sin(_visualTime * 55f) * 0.08f, 0f, 0f)
+                : Vector3.zero;
+            _bossRenderer.transform.position = center + jitter;
+            _bossRenderer.transform.localScale = new Vector3(facing, 1f, 1f);
+
+            if (boss.HitFlash > 0f) _bossRenderer.color = Color.white;
+            else if (boss.StaggerTimer > 0f) _bossRenderer.color = ProceduralPixelArtFactory.AmberWarn;
+            else if (boss.Phase >= 2) _bossRenderer.color = Color.Lerp(Color.white, ProceduralPixelArtFactory.HostileVermilion, 0.35f);
+            else _bossRenderer.color = Color.white;
+
+            int phase = boss.Phase >= 2 ? 1 : 0;
+            Assemble(boss, phase, facing, center + jitter);
+            // Boss front shield arc
+            _bossShieldRenderer.gameObject.SetActive(boss.ShieldActive);
+            if (boss.ShieldActive)
+            {
+                _bossShieldRenderer.transform.position = center + new Vector3(facing * 0.92f, 0f, 0f);
+                _bossShieldRenderer.sprite = phase == 1 && !_art.IsOverride(_art.ShieldArc)
+                    ? Animations.Part(14) : _art.ShieldArc;
+                _bossShieldRenderer.color = phase == 1 ? Color.white : ProceduralPixelArtFactory.HostileVermilion;
+                Fit(_bossShieldRenderer, facing * 1.55f, 1.85f);
+            }
+
+            // Boss lance telegraph line
+            bool showTelegraph = boss.State == "telegraph_lance" && boss.Telegraph > 0.01f;
+            _bossLanceLine.gameObject.SetActive(showTelegraph);
+            if (showTelegraph)
+            {
+                // LanceAngle is atan2(dy, dx) in Y-down simulation space -> negate sin for Y-up Unity
+                Vector3 dir = new Vector3(Mathf.Cos(boss.LanceAngle), -Mathf.Sin(boss.LanceAngle), 0f);
+                Vector3 start = center + dir * 0.8f;
+                Vector3 end = center + dir * 11.5f;
+                _bossLanceLine.SetPosition(0, start);
+                _bossLanceLine.SetPosition(1, end);
+                float pulseWidth = 0.05f + Mathf.Clamp01(boss.Telegraph) * 0.09f;
+                _bossLanceLine.startWidth = pulseWidth;
+                _bossLanceLine.endWidth = pulseWidth * 0.4f;
+            }
+        }
+
+        private void RenderBullets(IReadOnlyList<BulletView> bullets, float alpha, float levelHeightPx)
+        {
+            int used = 0;
+            int count = bullets != null ? bullets.Count : 0;
+            for (int i = 0; i < count; i++)
+            {
+                BulletView b = bullets[i];
+                if (!b.Active) continue;
+
+                SpriteRenderer sr = GetOrAddRenderer(_bulletRenderers, used, "Bullet", _vfxRoot, "VFX", 15);
+                sr.gameObject.SetActive(true);
+                float bx = Mathf.Lerp(b.PrevX, b.X, alpha);
+                float by = Mathf.Lerp(b.PrevY, b.Y, alpha);
+                sr.transform.position = WorldToUnity(bx, by, levelHeightPx);
+
+                if (b.Parried || b.Owner == BulletOwner.Player) sr.sprite = _art.BulletParried;
+                else if (b.Owner == BulletOwner.Echo) sr.sprite = _art.BulletEcho;
+                else sr.sprite = _art.BulletEnemy;
+
+                bool friendly = b.Parried || b.Owner != BulletOwner.Enemy;
+                sr.sprite = Animations.Fx(6, (friendly ? 4 : 0) + (int)(_visualTime * 18f) % 4, sr.sprite);
+                sr.flipX = friendly ? b.X > b.PrevX : b.X < b.PrevX;
+                sr.color = b.Owner == BulletOwner.Echo ? ProceduralPixelArtFactory.EchoViolet : Color.white;
+                float scale = Mathf.Clamp((b.Radius * 2f) / 14f, 0.7f, 1.8f);
+                Fit(sr, scale * 0.55f, scale * 0.55f);
+                used++;
+            }
+            HideTail(_bulletRenderers, used);
+        }
+
+        private void RenderXRayOverlay(WorldView view, float alpha, float levelHeightPx)
+        {
+            if (!ShowXRay)
+            {
+                HideTailLines(_xrayLines, 0);
+                return;
+            }
+
+            int lineIdx = 0;
+
+            // Player AABB (cyan)
+            if (view.Player != null)
+            {
+                float px = Mathf.Lerp(view.Player.PrevX, view.Player.X, alpha);
+                float py = Mathf.Lerp(view.Player.PrevY, view.Player.Y, alpha);
+                DrawXRayRect(ref lineIdx, px, py, view.Player.W, view.Player.H, levelHeightPx, ProceduralPixelArtFactory.HeroCyan);
+            }
+
+            // Echo AABB (violet)
+            if (view.Echo != null && view.Echo.Active)
+            {
+                float ex = Mathf.Lerp(view.Echo.PrevX, view.Echo.X, alpha);
+                float ey = Mathf.Lerp(view.Echo.PrevY, view.Echo.Y, alpha);
+                DrawXRayRect(ref lineIdx, ex, ey, view.Echo.W, view.Echo.H, levelHeightPx, ProceduralPixelArtFactory.EchoViolet);
+            }
+
+            // Enemies AABBs (vermilion)
+            for (int i = 0; i < view.Enemies.Count; i++)
+            {
+                EnemyView e = view.Enemies[i];
+                if (!e.Alive) continue;
+                float ex = Mathf.Lerp(e.PrevX, e.X, alpha);
+                float ey = Mathf.Lerp(e.PrevY, e.Y, alpha);
+                DrawXRayRect(ref lineIdx, ex, ey, e.W, e.H, levelHeightPx, ProceduralPixelArtFactory.HostileVermilion);
+            }
+
+            // Boss AABB (crimson)
+            if (view.Boss != null && view.Boss.Active && view.Boss.Alive)
+            {
+                float bx = Mathf.Lerp(view.Boss.PrevX, view.Boss.X, alpha);
+                float by = Mathf.Lerp(view.Boss.PrevY, view.Boss.Y, alpha);
+                DrawXRayRect(ref lineIdx, bx, by, view.Boss.W, view.Boss.H, levelHeightPx, ProceduralPixelArtFactory.AmberWarn);
+            }
+
+            // Turret LOS debug rays
+            for (int i = 0; i < view.Rays.Count; i++)
+            {
+                RayDebug r = view.Rays[i];
+                Color col = r.Hit ? ProceduralPixelArtFactory.HostileVermilion : ProceduralPixelArtFactory.CyanHighlight;
+                DrawXRaySegment(ref lineIdx, WorldToUnity(r.X1, r.Y1, levelHeightPx), WorldToUnity(r.X2, r.Y2, levelHeightPx), col);
+            }
+
+            // Plate -> Gate wiring
+            for (int g = 0; g < view.Gates.Count; g++)
+            {
+                GateView gate = view.Gates[g];
+                for (int p = 0; p < view.Plates.Count; p++)
+                {
+                    PlateView plate = view.Plates[p];
+                    if (plate.Id != gate.PlateId) continue;
+                    Vector3 a = SimRectToUnityCenter(plate.X, plate.Y, plate.W, plate.H, levelHeightPx);
+                    Vector3 b = SimRectToUnityCenter(gate.X, gate.Y, gate.W, gate.H, levelHeightPx);
+                    DrawXRaySegment(ref lineIdx, a, b, plate.Pressed ? ProceduralPixelArtFactory.HeroCyan : ProceduralPixelArtFactory.AmberWarn);
+                    break;
+                }
+            }
+
+            HideTailLines(_xrayLines, lineIdx);
+        }
+
+        private void DrawXRayRect(ref int idx, float xPx, float yPx, float wPx, float hPx, float levelHeightPx, Color col)
+        {
+            if (idx >= MaxXRayLines) return;
+            LineRenderer lr = GetOrAddXRayLine(idx++);
+            lr.gameObject.SetActive(true);
+            lr.positionCount = 5;
+            lr.startColor = col;
+            lr.endColor = col;
+            Vector3 tl = WorldToUnity(xPx, yPx, levelHeightPx);
+            Vector3 tr = WorldToUnity(xPx + wPx, yPx, levelHeightPx);
+            Vector3 br = WorldToUnity(xPx + wPx, yPx + hPx, levelHeightPx);
+            Vector3 bl = WorldToUnity(xPx, yPx + hPx, levelHeightPx);
+            lr.SetPosition(0, tl);
+            lr.SetPosition(1, tr);
+            lr.SetPosition(2, br);
+            lr.SetPosition(3, bl);
+            lr.SetPosition(4, tl);
+        }
+
+        private void DrawXRaySegment(ref int idx, Vector3 a, Vector3 b, Color col)
+        {
+            if (idx >= MaxXRayLines) return;
+            LineRenderer lr = GetOrAddXRayLine(idx++);
+            lr.gameObject.SetActive(true);
+            lr.positionCount = 2;
+            lr.startColor = col;
+            lr.endColor = col;
+            lr.SetPosition(0, a);
+            lr.SetPosition(1, b);
+        }
+
+        private LineRenderer GetOrAddXRayLine(int idx)
+        {
+            while (_xrayLines.Count <= idx)
+            {
+                LineRenderer lr = CreateLineObject("XRayLine_" + _xrayLines.Count, _xrayRoot, "Foreground", 50, 0.045f, 0.045f, Color.cyan, Color.cyan);
+                lr.gameObject.SetActive(false);
+                _xrayLines.Add(lr);
+            }
+            return _xrayLines[idx];
+        }
+
+        private void ProcessEvents(IReadOnlyList<GameEvent> events, float levelHeightPx, CameraRig2D cameraRig)
+        {
+            if (events == null || events.Count == 0) return;
+
+            for (int i = 0; i < events.Count; i++)
+            {
+                GameEvent ev = events[i];
+                Vector3 pos = WorldToUnity(ev.X, ev.Y, levelHeightPx);
+
+                SpawnEffect(ev.Type, pos);
+                switch (ev.Type)
+                {
+                    case GameEventType.Jump:
+                    case GameEventType.WallJump:
+                        SpawnBurst(pos, 7, 1.5f, 3.6f, 0.24f, 0.14f, 6f, ProceduralPixelArtFactory.MetalLight);
+                        break;
+                    case GameEventType.Land:
+                        SpawnBurst(pos, 6, 1.2f, 2.8f, 0.22f, 0.12f, 8f, ProceduralPixelArtFactory.BoneWhite);
+                        if (cameraRig != null && ev.Intensity > 0.65f) cameraRig.AddShake(0.16f);
+                        break;
+                    case GameEventType.Dash:
+                        SpawnBurst(pos, 12, 2.0f, 5.5f, 0.26f, 0.16f, 0f, ProceduralPixelArtFactory.HeroCyan);
+                        if (cameraRig != null) cameraRig.AddShake(0.18f);
+                        break;
+                    case GameEventType.Slash:
+                        SpawnBurst(pos, 6, 2.0f, 4.8f, 0.18f, 0.12f, 0f, ProceduralPixelArtFactory.CyanHighlight);
+                        break;
+                    case GameEventType.Parry:
+                        SpawnBurst(pos, 22, 3.2f, 8.2f, 0.38f, 0.2f, 2f, ProceduralPixelArtFactory.AmberWarn);
+                        SpawnBurst(pos, 10, 2.2f, 5.5f, 0.28f, 0.16f, 0f, ProceduralPixelArtFactory.CyanHighlight);
+                        if (cameraRig != null) cameraRig.AddShake(0.55f);
+                        break;
+                    case GameEventType.EchoSpawn:
+                    case GameEventType.EchoBounce:
+                        SpawnBurst(pos, 14, 2.0f, 5.2f, 0.34f, 0.16f, -1f, ProceduralPixelArtFactory.EchoViolet);
+                        break;
+                    case GameEventType.EnemyHit:
+                    case GameEventType.ShieldBlock:
+                        SpawnBurst(pos, 9, 2.2f, 5.5f, 0.25f, 0.14f, 5f, ProceduralPixelArtFactory.HostileVermilion);
+                        if (cameraRig != null) cameraRig.AddShake(0.22f);
+                        break;
+                    case GameEventType.EnemyDie:
+                    case GameEventType.ShieldBreak:
+                        SpawnBurst(pos, 18, 2.8f, 7.2f, 0.42f, 0.2f, 7f, ProceduralPixelArtFactory.HostileVermilion);
+                        SpawnBurst(pos, 8, 1.5f, 4.5f, 0.36f, 0.16f, 6f, ProceduralPixelArtFactory.AmberWarn);
+                        if (cameraRig != null) cameraRig.AddShake(0.42f);
+                        break;
+                    case GameEventType.BossPhase2:
+                    case GameEventType.BossStagger:
+                        SpawnBurst(pos, 28, 3.5f, 9.0f, 0.55f, 0.24f, 2f, ProceduralPixelArtFactory.HostileVermilion);
+                        if (cameraRig != null) cameraRig.AddShake(0.75f);
+                        break;
+                    case GameEventType.BossDie:
+                        SpawnBurst(pos, 40, 3.5f, 10.5f, 0.72f, 0.28f, 4f, ProceduralPixelArtFactory.AmberWarn);
+                        SpawnBurst(pos, 24, 2.5f, 8.0f, 0.62f, 0.22f, 3f, ProceduralPixelArtFactory.CyanHighlight);
+                        if (cameraRig != null) cameraRig.AddShake(0.95f);
+                        break;
+                    case GameEventType.PlayerHit:
+                    case GameEventType.PlayerDie:
+                        SpawnBurst(pos, 18, 2.5f, 6.8f, 0.42f, 0.18f, 6f, ProceduralPixelArtFactory.HostileVermilion);
+                        if (cameraRig != null) cameraRig.AddShake(0.6f);
+                        break;
+                    case GameEventType.CrystalPickup:
+                    case GameEventType.Checkpoint:
+                    case GameEventType.StageClear:
+                        SpawnBurst(pos, 16, 2.0f, 5.8f, 0.48f, 0.18f, -1.5f, ProceduralPixelArtFactory.CyanHighlight);
+                        break;
+                }
+            }
+        }
+
+        private void SpawnEffect(GameEventType type, Vector3 position)
+        {
+            int row;
+            switch (type)
+            {
+                case GameEventType.Parry: row = 1; break;
+                case GameEventType.Dash: row = 2; break;
+                case GameEventType.EchoSpawn:
+                case GameEventType.EchoBounce: row = 3; break;
+                case GameEventType.BossDie:
+                case GameEventType.EnemyDie:
+                case GameEventType.ShieldBreak: row = 4; break;
+                case GameEventType.PlayerHit:
+                case GameEventType.EnemyHit: row = 5; break;
+                case GameEventType.ShieldBlock: row = 7; break;
+                default: return;
+            }
+            for (int i = 0; i < _particles.Length; i++)
+            {
+                ref ParticleSlot slot = ref _particles[i];
+                if (slot.Active) continue;
+                slot.Active = true;
+                slot.FxRow = row;
+                slot.Life = slot.MaxLife = row == 2 ? 0.16f : 0.32f;
+                slot.Size = type == GameEventType.BossDie ? 3.5f : 1.65f;
+                slot.Renderer.transform.position = position;
+                slot.Renderer.color = Color.white;
+                slot.Renderer.gameObject.SetActive(true);
+                DrawEffect(ref slot);
+                _particlePeak = Mathf.Max(_particlePeak, ++_particleActive);
+                return;
+            }
+        }
+
+        private void DrawEffect(ref ParticleSlot slot)
+        {
+            int frame = Mathf.Clamp((int)(8f * (1f - slot.Life / slot.MaxLife)), 0, 7);
+            if (slot.FxRow == 7) frame = 4 + frame / 2;
+            slot.Renderer.sprite = Animations.Fx(slot.FxRow, frame, _art.Particle);
+            Fit(slot.Renderer, slot.Size, slot.Size);
+        }
+
+        private void InitParticlePool(int cap)
+        {
+            _particles = new ParticleSlot[cap];
+            for (int i = 0; i < cap; i++)
+            {
+                SpriteRenderer sr = CreateSpriteObject("P_" + i, _vfxRoot, "VFX", 30, _art.Particle);
+                sr.gameObject.SetActive(false);
+                _particles[i] = new ParticleSlot
+                {
+                    Active = false,
+                    Renderer = sr,
+                };
+            }
+        }
+
+        private void SpawnBurst(Vector3 pos, int count, float minSpeed, float maxSpeed, float life, float size, float gravity, Color color)
+        {
+            int spawned = 0;
+            for (int i = 0; i < _particles.Length && spawned < count; i++)
+            {
+                if (_particles[i].Active) continue;
+                float angle = (spawned / (float)Mathf.Max(1, count)) * Mathf.PI * 2f + Range(-0.28f, 0.28f);
+                float speed = Range(minSpeed, maxSpeed);
+
+                _particles[i].FxRow = -1;
+                _particles[i].Renderer.sprite = _art.Particle;
+                _particles[i].Active = true;
+                _particles[i].Pos = new Vector2(pos.x, pos.y);
+                _particles[i].Vel = new Vector2(Mathf.Cos(angle) * speed, Mathf.Sin(angle) * speed);
+                _particles[i].Life = life * Range(0.75f, 1.2f);
+                _particles[i].MaxLife = _particles[i].Life;
+                _particles[i].Size = size;
+                _particles[i].Gravity = gravity;
+                _particles[i].Color = color;
+
+                SpriteRenderer sr = _particles[i].Renderer;
+                sr.gameObject.SetActive(true);
+                sr.transform.position = pos;
+                sr.transform.localScale = Vector3.one * size;
+                sr.color = color;
+
+                _particleActive++;
+                if (_particleActive > _particlePeak) _particlePeak = _particleActive;
+                spawned++;
+            }
+        }
+
+        private void UpdateParticles(float dt)
+        {
+            if (dt <= 0f || _particleActive <= 0) return;
+
+            for (int i = 0; i < _particles.Length; i++)
+            {
+                if (!_particles[i].Active) continue;
+
+                _particles[i].Life -= dt;
+                if (_particles[i].Life <= 0f)
+                {
+                    _particles[i].Active = false;
+                    _particles[i].Renderer.gameObject.SetActive(false);
+                    _particleActive = Mathf.Max(0, _particleActive - 1);
+                    continue;
+                }
+
+                if (_particles[i].FxRow >= 0)
+                {
+                    DrawEffect(ref _particles[i]);
+                    continue;
+                }
+
+                _particles[i].Vel.y -= _particles[i].Gravity * dt;
+                _particles[i].Vel *= Mathf.Clamp01(1f - dt * 2.5f);
+                _particles[i].Pos += _particles[i].Vel * dt;
+
+                float ratio = Mathf.Clamp01(_particles[i].Life / Mathf.Max(0.001f, _particles[i].MaxLife));
+                SpriteRenderer sr = _particles[i].Renderer;
+                sr.transform.position = new Vector3(_particles[i].Pos.x, _particles[i].Pos.y, 0f);
+                sr.transform.localScale = Vector3.one * (_particles[i].Size * (0.4f + ratio * 0.6f));
+                Color c = _particles[i].Color;
+                c.a = ratio;
+                sr.color = c;
+            }
+        }
+
+        private void UpdateVerletScarf(Vector2[] pos, Vector2[] old, ref bool ready, Vector2 anchor, int facing, float dt)
+        {
+            if (!ready || Vector2.Distance(pos[0], anchor) > 3.5f)
+            {
+                for (int i = 0; i < ScarfNodeCount; i++)
+                {
+                    Vector2 p = anchor + new Vector2(-facing * i * ScarfSegLenUnits, -i * 0.02f);
+                    pos[i] = p;
+                    old[i] = p;
+                }
+                ready = true;
+                return;
+            }
+
+            float safeDt = Mathf.Clamp(dt, 0.001f, 0.033f);
+            pos[0] = anchor;
+            old[0] = anchor;
+
+            float flutter = Mathf.Sin(_visualTime * 11f) * 0.6f;
+            Vector2 wind = new Vector2(-facing * 2.2f, -1.6f + flutter) * (safeDt * safeDt);
+
+            for (int i = 1; i < ScarfNodeCount; i++)
+            {
+                Vector2 cur = pos[i];
+                Vector2 vel = (cur - old[i]) * 0.86f;
+                old[i] = cur;
+                pos[i] = cur + vel + wind;
+            }
+
+            // 4 distance-constraint relaxation iterations
+            for (int iter = 0; iter < 4; iter++)
+            {
+                pos[0] = anchor;
+                for (int i = 1; i < ScarfNodeCount; i++)
+                {
+                    Vector2 delta = pos[i] - pos[i - 1];
+                    float dist = delta.magnitude;
+                    if (dist > 0.0001f)
+                    {
+                        pos[i] = pos[i - 1] + (delta / dist) * ScarfSegLenUnits;
+                    }
+                }
+            }
+        }
+
+        private static void ApplyScarfToLine(LineRenderer lr, Vector2[] pos)
+        {
+            for (int i = 0; i < ScarfNodeCount; i++)
+            {
+                lr.SetPosition(i, new Vector3(pos[i].x, pos[i].y, 0f));
+            }
+        }
+
+        private Transform CreateChildRoot(string name)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            return go.transform;
+        }
+
+        private static SpriteRenderer CreateSpriteObject(string name, Transform parent, string sortingLayer, int order, Sprite sprite)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            SpriteRenderer sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.sortingLayerName = sortingLayer;
+            sr.sortingOrder = order;
+            return sr;
+        }
+
+        private LineRenderer CreateLineObject(string name, Transform parent, string sortingLayer, int order, float startW, float endW, Color startCol, Color endCol)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            LineRenderer lr = go.AddComponent<LineRenderer>();
+            lr.sharedMaterial = _lineMaterial;
+            lr.useWorldSpace = true;
+            lr.sortingLayerName = sortingLayer;
+            lr.sortingOrder = order;
+            lr.startWidth = startW;
+            lr.endWidth = endW;
+            lr.startColor = startCol;
+            lr.endColor = endCol;
+            lr.numCapVertices = 2;
+            lr.numCornerVertices = 2;
+            return lr;
+        }
+
+        private static SpriteRenderer GetOrAddRenderer(List<SpriteRenderer> list, int idx, string prefix, Transform parent, string sortingLayer, int order)
+        {
+            while (list.Count <= idx)
+            {
+                SpriteRenderer sr = CreateSpriteObject(prefix + "_" + list.Count, parent, sortingLayer, order, null);
+                sr.gameObject.SetActive(false);
+                list.Add(sr);
+            }
+            return list[idx];
+        }
+
+        private static void HideTail(List<SpriteRenderer> list, int activeCount)
+        {
+            for (int i = activeCount; i < list.Count; i++)
+            {
+                if (list[i] != null && list[i].gameObject.activeSelf)
+                {
+                    list[i].gameObject.SetActive(false);
+                }
+            }
+        }
+
+        private static void HideTailLines(List<LineRenderer> list, int activeCount)
+        {
+            for (int i = activeCount; i < list.Count; i++)
+            {
+                if (list[i] != null && list[i].gameObject.activeSelf)
+                {
+                    list[i].gameObject.SetActive(false);
+                }
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_art != null)
+            {
+                _art.Dispose();
+                _art = null;
+            }
+            if (_lineMaterial != null)
+            {
+                Destroy(_lineMaterial);
+                _lineMaterial = null;
+            }
+        }
+    }
+}

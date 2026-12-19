@@ -1,0 +1,986 @@
+{
+  "atlas": "Hero_Master",
+  "source": "E:\\Entertainment\\game\\art_raw\\Hero_Master.jpeg",
+  "cols": 8,
+  "rows": 8,
+  "cellWidth": 256,
+  "cellHeight": 256,
+  "chromaKeyed": true,
+  "keyedRows": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "tolerance": 95.0,
+  "keyedPixels": 3364613,
+  "savedCount": 64,
+  "skippedCount": 0,
+  "qcSheet": "E:\\Entertainment\\game\\ChronoEchoUnity\\Assets\\Resources\\Art\\Sliced\\_QC\\qc_Hero_Master.png",
+  "slices": [
+    {
+      "index": 0,
+      "row": 0,
+      "col": 0,
+      "filename": "Hero_Master_r0_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        53,
+        232,
+        244
+      ]
+    },
+    {
+      "index": 1,
+      "row": 0,
+      "col": 1,
+      "filename": "Hero_Master_r0_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        53,
+        232,
+        244
+      ]
+    },
+    {
+      "index": 2,
+      "row": 0,
+      "col": 2,
+      "filename": "Hero_Master_r0_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        52,
+        232,
+        244
+      ]
+    },
+    {
+      "index": 3,
+      "row": 0,
+      "col": 3,
+      "filename": "Hero_Master_r0_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        53,
+        232,
+        244
+      ]
+    },
+    {
+      "index": 4,
+      "row": 0,
+      "col": 4,
+      "filename": "Hero_Master_r0_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        53,
+        232,
+        244
+      ]
+    },
+    {
+      "index": 5,
+      "row": 0,
+      "col": 5,
+      "filename": "Hero_Master_r0_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        52,
+        232,
+        244
+      ]
+    },
+    {
+      "index": 6,
+      "row": 0,
+      "col": 6,
+      "filename": "Hero_Master_r0_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        52,
+        232,
+        244
+      ]
+    },
+    {
+      "index": 7,
+      "row": 0,
+      "col": 7,
+      "filename": "Hero_Master_r0_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        41,
+        53,
+        232,
+        244
+      ]
+    },
+    {
+      "index": 8,
+      "row": 1,
+      "col": 0,
+      "filename": "Hero_Master_r1_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        50,
+        60,
+        209,
+        241
+      ]
+    },
+    {
+      "index": 9,
+      "row": 1,
+      "col": 1,
+      "filename": "Hero_Master_r1_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        58,
+        59,
+        206,
+        241
+      ]
+    },
+    {
+      "index": 10,
+      "row": 1,
+      "col": 2,
+      "filename": "Hero_Master_r1_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        42,
+        59,
+        203,
+        241
+      ]
+    },
+    {
+      "index": 11,
+      "row": 1,
+      "col": 3,
+      "filename": "Hero_Master_r1_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        44,
+        54,
+        203,
+        241
+      ]
+    },
+    {
+      "index": 12,
+      "row": 1,
+      "col": 4,
+      "filename": "Hero_Master_r1_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        61,
+        59,
+        206,
+        241
+      ]
+    },
+    {
+      "index": 13,
+      "row": 1,
+      "col": 5,
+      "filename": "Hero_Master_r1_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        56,
+        58,
+        206,
+        241
+      ]
+    },
+    {
+      "index": 14,
+      "row": 1,
+      "col": 6,
+      "filename": "Hero_Master_r1_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        42,
+        62,
+        202,
+        241
+      ]
+    },
+    {
+      "index": 15,
+      "row": 1,
+      "col": 7,
+      "filename": "Hero_Master_r1_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        50,
+        61,
+        209,
+        241
+      ]
+    },
+    {
+      "index": 16,
+      "row": 2,
+      "col": 0,
+      "filename": "Hero_Master_r2_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        53,
+        88,
+        192,
+        242
+      ]
+    },
+    {
+      "index": 17,
+      "row": 2,
+      "col": 1,
+      "filename": "Hero_Master_r2_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        55,
+        54,
+        196,
+        242
+      ]
+    },
+    {
+      "index": 18,
+      "row": 2,
+      "col": 2,
+      "filename": "Hero_Master_r2_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        38,
+        201,
+        241
+      ]
+    },
+    {
+      "index": 19,
+      "row": 2,
+      "col": 3,
+      "filename": "Hero_Master_r2_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        33,
+        16,
+        202,
+        228
+      ]
+    },
+    {
+      "index": 20,
+      "row": 2,
+      "col": 4,
+      "filename": "Hero_Master_r2_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        47,
+        39,
+        202,
+        227
+      ]
+    },
+    {
+      "index": 21,
+      "row": 2,
+      "col": 5,
+      "filename": "Hero_Master_r2_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        44,
+        56,
+        195,
+        236
+      ]
+    },
+    {
+      "index": 22,
+      "row": 2,
+      "col": 6,
+      "filename": "Hero_Master_r2_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        50,
+        75,
+        189,
+        242
+      ]
+    },
+    {
+      "index": 23,
+      "row": 2,
+      "col": 7,
+      "filename": "Hero_Master_r2_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        58,
+        104,
+        229,
+        246
+      ]
+    },
+    {
+      "index": 24,
+      "row": 3,
+      "col": 0,
+      "filename": "Hero_Master_r3_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        50,
+        50,
+        204,
+        234
+      ]
+    },
+    {
+      "index": 25,
+      "row": 3,
+      "col": 1,
+      "filename": "Hero_Master_r3_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        50,
+        50,
+        204,
+        234
+      ]
+    },
+    {
+      "index": 26,
+      "row": 3,
+      "col": 2,
+      "filename": "Hero_Master_r3_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        54,
+        54,
+        204,
+        239
+      ]
+    },
+    {
+      "index": 27,
+      "row": 3,
+      "col": 3,
+      "filename": "Hero_Master_r3_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        51,
+        58,
+        204,
+        243
+      ]
+    },
+    {
+      "index": 28,
+      "row": 3,
+      "col": 4,
+      "filename": "Hero_Master_r3_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        22,
+        40,
+        204,
+        212
+      ]
+    },
+    {
+      "index": 29,
+      "row": 3,
+      "col": 5,
+      "filename": "Hero_Master_r3_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        47,
+        40,
+        203,
+        228
+      ]
+    },
+    {
+      "index": 30,
+      "row": 3,
+      "col": 6,
+      "filename": "Hero_Master_r3_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        18,
+        35,
+        212,
+        230
+      ]
+    },
+    {
+      "index": 31,
+      "row": 3,
+      "col": 7,
+      "filename": "Hero_Master_r3_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        48,
+        86,
+        198,
+        242
+      ]
+    },
+    {
+      "index": 32,
+      "row": 4,
+      "col": 0,
+      "filename": "Hero_Master_r4_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        67,
+        104,
+        188,
+        243
+      ]
+    },
+    {
+      "index": 33,
+      "row": 4,
+      "col": 1,
+      "filename": "Hero_Master_r4_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        70,
+        221,
+        242
+      ]
+    },
+    {
+      "index": 34,
+      "row": 4,
+      "col": 2,
+      "filename": "Hero_Master_r4_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        14,
+        73,
+        223,
+        238
+      ]
+    },
+    {
+      "index": 35,
+      "row": 4,
+      "col": 3,
+      "filename": "Hero_Master_r4_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        8,
+        71,
+        231,
+        235
+      ]
+    },
+    {
+      "index": 36,
+      "row": 4,
+      "col": 4,
+      "filename": "Hero_Master_r4_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        36,
+        73,
+        242,
+        242
+      ]
+    },
+    {
+      "index": 37,
+      "row": 4,
+      "col": 5,
+      "filename": "Hero_Master_r4_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        58,
+        68,
+        211,
+        242
+      ]
+    },
+    {
+      "index": 38,
+      "row": 4,
+      "col": 6,
+      "filename": "Hero_Master_r4_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        60,
+        92,
+        201,
+        242
+      ]
+    },
+    {
+      "index": 39,
+      "row": 4,
+      "col": 7,
+      "filename": "Hero_Master_r4_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        39,
+        54,
+        229,
+        243
+      ]
+    },
+    {
+      "index": 40,
+      "row": 5,
+      "col": 0,
+      "filename": "Hero_Master_r5_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        37,
+        54,
+        170,
+        242
+      ]
+    },
+    {
+      "index": 41,
+      "row": 5,
+      "col": 1,
+      "filename": "Hero_Master_r5_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        9,
+        64,
+        197,
+        242
+      ]
+    },
+    {
+      "index": 42,
+      "row": 5,
+      "col": 2,
+      "filename": "Hero_Master_r5_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        26,
+        61,
+        242,
+        242
+      ]
+    },
+    {
+      "index": 43,
+      "row": 5,
+      "col": 3,
+      "filename": "Hero_Master_r5_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        19,
+        58,
+        256,
+        242
+      ]
+    },
+    {
+      "index": 44,
+      "row": 5,
+      "col": 4,
+      "filename": "Hero_Master_r5_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        38,
+        87,
+        239,
+        242
+      ]
+    },
+    {
+      "index": 45,
+      "row": 5,
+      "col": 5,
+      "filename": "Hero_Master_r5_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        18,
+        68,
+        190,
+        242
+      ]
+    },
+    {
+      "index": 46,
+      "row": 5,
+      "col": 6,
+      "filename": "Hero_Master_r5_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        40,
+        54,
+        229,
+        242
+      ]
+    },
+    {
+      "index": 47,
+      "row": 5,
+      "col": 7,
+      "filename": "Hero_Master_r5_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        39,
+        54,
+        228,
+        243
+      ]
+    },
+    {
+      "index": 48,
+      "row": 6,
+      "col": 0,
+      "filename": "Hero_Master_r6_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        47,
+        66,
+        228,
+        242
+      ]
+    },
+    {
+      "index": 49,
+      "row": 6,
+      "col": 1,
+      "filename": "Hero_Master_r6_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        35,
+        37,
+        226,
+        242
+      ]
+    },
+    {
+      "index": 50,
+      "row": 6,
+      "col": 2,
+      "filename": "Hero_Master_r6_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        40,
+        9,
+        195,
+        242
+      ]
+    },
+    {
+      "index": 51,
+      "row": 6,
+      "col": 3,
+      "filename": "Hero_Master_r6_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        28,
+        68,
+        251,
+        242
+      ]
+    },
+    {
+      "index": 52,
+      "row": 6,
+      "col": 4,
+      "filename": "Hero_Master_r6_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        22,
+        19,
+        186,
+        242
+      ]
+    },
+    {
+      "index": 53,
+      "row": 6,
+      "col": 5,
+      "filename": "Hero_Master_r6_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        30,
+        69,
+        241,
+        242
+      ]
+    },
+    {
+      "index": 54,
+      "row": 6,
+      "col": 6,
+      "filename": "Hero_Master_r6_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        40,
+        78,
+        229,
+        242
+      ]
+    },
+    {
+      "index": 55,
+      "row": 6,
+      "col": 7,
+      "filename": "Hero_Master_r6_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        39,
+        53,
+        228,
+        242
+      ]
+    },
+    {
+      "index": 56,
+      "row": 7,
+      "col": 0,
+      "filename": "Hero_Master_r7_c0.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        26,
+        47,
+        226,
+        242
+      ]
+    },
+    {
+      "index": 57,
+      "row": 7,
+      "col": 1,
+      "filename": "Hero_Master_r7_c1.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        27,
+        47,
+        211,
+        242
+      ]
+    },
+    {
+      "index": 58,
+      "row": 7,
+      "col": 2,
+      "filename": "Hero_Master_r7_c2.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        16,
+        54,
+        220,
+        242
+      ]
+    },
+    {
+      "index": 59,
+      "row": 7,
+      "col": 3,
+      "filename": "Hero_Master_r7_c3.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        52,
+        116,
+        206,
+        242
+      ]
+    },
+    {
+      "index": 60,
+      "row": 7,
+      "col": 4,
+      "filename": "Hero_Master_r7_c4.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        30,
+        146,
+        220,
+        242
+      ]
+    },
+    {
+      "index": 61,
+      "row": 7,
+      "col": 5,
+      "filename": "Hero_Master_r7_c5.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        21,
+        142,
+        235,
+        242
+      ]
+    },
+    {
+      "index": 62,
+      "row": 7,
+      "col": 6,
+      "filename": "Hero_Master_r7_c6.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        17,
+        134,
+        237,
+        245
+      ]
+    },
+    {
+      "index": 63,
+      "row": 7,
+      "col": 7,
+      "filename": "Hero_Master_r7_c7.png",
+      "width": 256,
+      "height": 256,
+      "chromaKeyed": true,
+      "bbox": [
+        16,
+        142,
+        237,
+        245
+      ]
+    }
+  ]
+}

@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using ChronoEcho.Core;
+using UnityEngine;
+
+namespace ChronoEcho.Presentation
+{
+    /// <summary>
+    /// Procedural WebAudio-inspired synthesizer using Unity AudioClip.Create.
+    /// Zero external WAV dependencies; maps every GameEventType to crisp Cyber-Industrial SFX.
+    /// </summary>
+    public sealed class AudioSynthUnity : MonoBehaviour
+    {
+        private const int SampleRate = 44100;
+        private const int VoicePoolSize = 8;
+
+        [SerializeField] [Range(0f, 1f)] private float _volume = 0.7f;
+        [SerializeField] private bool _muted;
+
+        private readonly Dictionary<GameEventType, AudioClip> _clips = new Dictionary<GameEventType, AudioClip>(24);
+        private readonly List<AudioSource> _voices = new List<AudioSource>(VoicePoolSize);
+        private AudioClip _plateOffClip;
+        private int _nextVoice;
+        private bool _initialized;
+
+        public bool Muted
+        {
+            get => _muted;
+            set
+            {
+                _muted = value;
+                ApplyMixerState();
+            }
+        }
+
+        public float Volume
+        {
+            get => _volume;
+            set
+            {
+                _volume = Mathf.Clamp01(value);
+                ApplyMixerState();
+            }
+        }
+
+        private void Awake()
+        {
+            EnsureInitialized();
+        }
+
+        public void EnsureInitialized()
+        {
+            if (_initialized) return;
+            _initialized = true;
+
+            for (int i = 0; i < VoicePoolSize; i++)
+            {
+                AudioSource src = gameObject.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                src.loop = false;
+                src.spatialBlend = 0f;
+                src.volume = _muted ? 0f : _volume;
+                _voices.Add(src);
+            }
+
+            BuildAllClips();
+        }
+
+        public void PlayEvent(GameEvent ev)
+        {
+            if (_muted || _volume <= 0.001f) return;
+            EnsureInitialized();
+
+            AudioClip clip = null;
+            float gain = 1f;
+            float pitch = 1f;
+
+            if (ev.Type == GameEventType.PlateToggle)
+            {
+                clip = ev.Pressed ? GetClip(GameEventType.PlateToggle) : _plateOffClip;
+                gain = 0.7f;
+            }
+            else
+            {
+                clip = GetClip(ev.Type);
+                switch (ev.Type)
+                {
+                    case GameEventType.Land:
+                        gain = Mathf.Clamp(0.35f + ev.Intensity * 0.45f, 0.35f, 0.85f);
+                        break;
+                    case GameEventType.Parry:
+                        gain = 1.0f;
+                        break;
+                    case GameEventType.BossPhase2:
+                    case GameEventType.BossDie:
+                    case GameEventType.StageClear:
+                        gain = 0.95f;
+                        break;
+                    case GameEventType.BulletFire:
+                        gain = 0.45f;
+                        pitch = ev.FromEcho ? 1.18f : 1.0f;
+                        break;
+                    default:
+                        gain = 0.78f;
+                        break;
+                }
+            }
+
+            if (clip == null || _voices.Count == 0) return;
+
+            AudioSource voice = _voices[_nextVoice];
+            _nextVoice = (_nextVoice + 1) % _voices.Count;
+            voice.pitch = pitch;
+            voice.PlayOneShot(clip, Mathf.Clamp01(_volume * gain));
+        }
+
+        private AudioClip GetClip(GameEventType type)
+        {
+            return _clips.TryGetValue(type, out AudioClip clip) ? clip : null;
+        }
+
+        private void ApplyMixerState()
+        {
+            float v = _muted ? 0f : _volume;
+            for (int i = 0; i < _voices.Count; i++)
+            {
+                if (_voices[i] != null)
+                {
+                    _voices[i].volume = v;
+                }
+            }
+        }
+
+        private void BuildAllClips()
+        {
+            _clips[GameEventType.Jump] = CreateSweep("Jump", 0.11f, 240f, 560f, WaveKind.Triangle, 0.5f, 0.0f);
+            _clips[GameEventType.Land] = CreateSweep("Land", 0.09f, 140f, 52f, WaveKind.Sine, 0.45f, 0.25f);
+            _clips[GameEventType.WallJump] = CreateSweep("WallJump", 0.12f, 320f, 720f, WaveKind.Triangle, 0.5f, 0.1f);
+            _clips[GameEventType.Dash] = CreateSweep("Dash", 0.16f, 680f, 160f, WaveKind.Saw, 0.35f, 0.45f);
+            _clips[GameEventType.Slash] = CreateSweep("Slash", 0.13f, 920f, 220f, WaveKind.Saw, 0.32f, 0.52f);
+            _clips[GameEventType.Parry] = CreateParryChime();
+            _clips[GameEventType.EchoRecordStart] = CreateArpeggio("EchoRecStart", new float[] { 440f, 660f }, 0.065f, WaveKind.Sine, 0.45f);
+            _clips[GameEventType.EchoSpawn] = CreateArpeggio("EchoSpawn", new float[] { 523.25f, 659.25f, 987.77f }, 0.07f, WaveKind.Triangle, 0.5f);
+            _clips[GameEventType.EchoClear] = CreateSweep("EchoClear", 0.18f, 620f, 210f, WaveKind.Sine, 0.4f, 0.05f);
+            _clips[GameEventType.EchoBounce] = CreateSweep("EchoBounce", 0.16f, 340f, 880f, WaveKind.Triangle, 0.55f, 0.0f);
+            _clips[GameEventType.PlateToggle] = CreateSweep("PlateOn", 0.07f, 480f, 740f, WaveKind.Square, 0.32f, 0.0f);
+            _plateOffClip = CreateSweep("PlateOff", 0.07f, 520f, 300f, WaveKind.Square, 0.28f, 0.0f);
+            _clips[GameEventType.CrystalPickup] = CreateArpeggio("Crystal", new float[] { 784f, 1174.66f }, 0.06f, WaveKind.Sine, 0.5f);
+            _clips[GameEventType.EnemyHit] = CreateSweep("EnemyHit", 0.11f, 260f, 95f, WaveKind.Square, 0.45f, 0.28f);
+            _clips[GameEventType.EnemyDie] = CreateSweep("EnemyDie", 0.26f, 320f, 55f, WaveKind.Saw, 0.48f, 0.48f);
+            _clips[GameEventType.ShieldBlock] = CreateSweep("ShieldBlock", 0.10f, 410f, 350f, WaveKind.Square, 0.42f, 0.15f);
+            _clips[GameEventType.ShieldBreak] = CreateShieldBreak();
+            _clips[GameEventType.BossPhase2] = CreateBossSubBassDrop();
+            _clips[GameEventType.BossStagger] = CreateArpeggio("BossStagger", new float[] { 330f, 247f, 165f }, 0.09f, WaveKind.Saw, 0.55f);
+            _clips[GameEventType.BossDie] = CreateBossExplosion();
+            _clips[GameEventType.PlayerHit] = CreateSweep("PlayerHit", 0.18f, 190f, 68f, WaveKind.Saw, 0.55f, 0.38f);
+            _clips[GameEventType.PlayerDie] = CreateArpeggio("PlayerDie", new float[] { 293.66f, 220f, 146.83f, 98f }, 0.08f, WaveKind.Saw, 0.5f);
+            _clips[GameEventType.StageClear] = CreateArpeggio("StageClear", new float[] { 523.25f, 659.25f, 783.99f, 1046.5f, 1318.5f }, 0.095f, WaveKind.Triangle, 0.55f);
+            _clips[GameEventType.Checkpoint] = CreateArpeggio("Checkpoint", new float[] { 587.33f, 880f }, 0.085f, WaveKind.Sine, 0.48f);
+            _clips[GameEventType.BulletFire] = CreateSweep("BulletFire", 0.08f, 760f, 280f, WaveKind.Square, 0.25f, 0.1f);
+        }
+
+        private enum WaveKind
+        {
+            Sine,
+            Triangle,
+            Square,
+            Saw,
+        }
+
+        private static float EvalWave(WaveKind kind, float phase)
+        {
+            float p = phase - Mathf.Floor(phase);
+            switch (kind)
+            {
+                case WaveKind.Sine:
+                    return Mathf.Sin(p * Mathf.PI * 2f);
+                case WaveKind.Triangle:
+                    return 4f * Mathf.Abs(p - 0.5f) - 1f;
+                case WaveKind.Square:
+                    return p < 0.5f ? 1f : -1f;
+                case WaveKind.Saw:
+                    return 2f * p - 1f;
+                default:
+                    return 0f;
+            }
+        }
+
+        private static float PseudoNoise(int i)
+        {
+            unchecked
+            {
+                uint n = (uint)i * 747796405u + 2891336453u;
+                n = ((n >> (int)((n >> 28) + 4u)) ^ n) * 277803737u;
+                n = (n >> 22) ^ n;
+                return (n / (float)uint.MaxValue) * 2f - 1f;
+            }
+        }
+
+        private static AudioClip CreateSweep(string name, float durationSec, float startHz, float endHz, WaveKind kind, float toneAmp, float noiseAmp)
+        {
+            int count = Mathf.Max(64, Mathf.RoundToInt(durationSec * SampleRate));
+            float[] samples = new float[count];
+            float phase = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)count;
+                float env = Mathf.Min(1f, i / 120f) * Mathf.Pow(1f - t, 1.8f);
+                float hz = Mathf.Lerp(startHz, endHz, t);
+                phase += hz / SampleRate;
+                float val = EvalWave(kind, phase) * toneAmp + PseudoNoise(i) * noiseAmp * (1f - t);
+                samples[i] = Mathf.Clamp(val * env, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_" + name, count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateParryChime()
+        {
+            // Metallic gold parry ring: harmonic FM bell chord + sharp transient
+            float durationSec = 0.42f;
+            int count = Mathf.RoundToInt(durationSec * SampleRate);
+            float[] samples = new float[count];
+            float[] freqs = { 880f, 1318.5f, 1760f, 2637f, 3520f };
+            float[] weights = { 0.34f, 0.28f, 0.22f, 0.14f, 0.08f };
+
+            for (int i = 0; i < count; i++)
+            {
+                float tSec = i / (float)SampleRate;
+                float env = Mathf.Min(1f, i / 45f) * Mathf.Exp(-tSec * 7.2f);
+                float sum = 0f;
+                for (int k = 0; k < freqs.Length; k++)
+                {
+                    float mod = Mathf.Sin(tSec * freqs[k] * 2.75f * Mathf.PI * 2f) * Mathf.Exp(-tSec * 18f) * 1.1f;
+                    sum += Mathf.Sin(tSec * freqs[k] * Mathf.PI * 2f + mod) * weights[k];
+                }
+                float ping = PseudoNoise(i) * Mathf.Exp(-tSec * 90f) * 0.28f;
+                samples[i] = Mathf.Clamp((sum + ping) * env * 1.15f, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_Parry", count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateShieldBreak()
+        {
+            float durationSec = 0.34f;
+            int count = Mathf.RoundToInt(durationSec * SampleRate);
+            float[] samples = new float[count];
+            float phase = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)count;
+                float env = Mathf.Pow(1f - t, 1.4f);
+                float hz = Mathf.Lerp(1280f, 180f, t);
+                phase += hz / SampleRate;
+                float crack = PseudoNoise(i) * ((i % 7 < 3) ? 0.55f : 0.2f);
+                samples[i] = Mathf.Clamp((EvalWave(WaveKind.Square, phase) * 0.35f + crack) * env, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_ShieldBreak", count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateBossSubBassDrop()
+        {
+            float durationSec = 0.72f;
+            int count = Mathf.RoundToInt(durationSec * SampleRate);
+            float[] samples = new float[count];
+            float phase = 0f;
+            float alarmPhase = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)count;
+                float env = Mathf.Min(1f, i / 200f) * Mathf.Pow(1f - t, 0.9f);
+                float subHz = Mathf.Lerp(115f, 34f, Mathf.Pow(t, 0.7f));
+                phase += subHz / SampleRate;
+                alarmPhase += (t < 0.4f ? 220f : 165f) / SampleRate;
+                float sub = Mathf.Sin(phase * Mathf.PI * 2f) * 0.72f;
+                float growl = EvalWave(WaveKind.Saw, alarmPhase) * 0.22f * (1f - t);
+                samples[i] = Mathf.Clamp((sub + growl) * env, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_BossPhase2", count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateBossExplosion()
+        {
+            float durationSec = 0.85f;
+            int count = Mathf.RoundToInt(durationSec * SampleRate);
+            float[] samples = new float[count];
+            float phase = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)count;
+                float env = Mathf.Pow(1f - t, 1.3f);
+                float hz = Mathf.Lerp(160f, 28f, t);
+                phase += hz / SampleRate;
+                float boom = Mathf.Sin(phase * Mathf.PI * 2f) * 0.55f + PseudoNoise(i) * 0.45f * (1f - t * 0.6f);
+                samples[i] = Mathf.Clamp(boom * env, -1f, 1f);
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_BossDie", count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateArpeggio(string name, float[] notesHz, float noteDurSec, WaveKind kind, float amp)
+        {
+            int samplesPerNote = Mathf.Max(64, Mathf.RoundToInt(noteDurSec * SampleRate));
+            int total = samplesPerNote * notesHz.Length;
+            float[] samples = new float[total];
+
+            for (int n = 0; n < notesHz.Length; n++)
+            {
+                float hz = notesHz[n];
+                float phase = 0f;
+                int offset = n * samplesPerNote;
+                for (int i = 0; i < samplesPerNote; i++)
+                {
+                    float t = i / (float)samplesPerNote;
+                    float env = Mathf.Min(1f, i / 80f) * Mathf.Pow(1f - t, 1.4f);
+                    phase += hz / SampleRate;
+                    samples[offset + i] = Mathf.Clamp(EvalWave(kind, phase) * amp * env, -1f, 1f);
+                }
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_" + name, total, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private void OnDestroy()
+        {
+            foreach (KeyValuePair<GameEventType, AudioClip> pair in _clips)
+            {
+                if (pair.Value != null) Destroy(pair.Value);
+            }
+            _clips.Clear();
+            if (_plateOffClip != null)
+            {
+                Destroy(_plateOffClip);
+                _plateOffClip = null;
+            }
+        }
+    }
+}

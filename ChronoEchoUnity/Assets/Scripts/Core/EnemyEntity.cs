@@ -1,0 +1,742 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+
+namespace ChronoEcho.Core
+{
+    public enum EnemyState
+    {
+        Idle = 0,
+        Charge = 1,
+        Recover = 2,
+        Patrol = 3,
+        Alert = 4,
+        Stunned = 5,
+        Telegraph = 6,
+        Lunge = 7,
+        Dead = 8,
+    }
+
+    public readonly struct EnemyDamageResult
+    {
+        public readonly int Dealt;
+        public readonly bool Blocked;
+        public readonly bool ShieldBroken;
+        public readonly bool Killed;
+        public readonly int KnockbackDir;
+
+        public EnemyDamageResult(int dealt, bool blocked, bool shieldBroken, bool killed, int knockbackDir)
+        {
+            Dealt = dealt;
+            Blocked = blocked;
+            ShieldBroken = shieldBroken;
+            Killed = killed;
+            KnockbackDir = knockbackDir;
+        }
+    }
+
+    public delegate void SpawnBulletCallback(
+        float x,
+        float y,
+        float vx,
+        float vy,
+        BulletOwner owner,
+        float radius = 5f);
+
+    public struct EnemyUpdateContext
+    {
+        public LevelData Level;
+        public IReadOnlyList<SolidRect> ExtraSolids;
+        public RectF PlayerRect;
+        public bool PlayerAlive;
+        public List<GameEvent> Events;
+        public List<RayDebug> Rays;
+        public SpawnBulletCallback SpawnBullet;
+    }
+
+    /// <summary>
+    /// Deterministic enemy AI state machines (Turret, Shield Sentinel, Stalker Assassin).
+    /// Exact C# port of TypeScript src/game/enemies.ts.
+    /// </summary>
+    public sealed class EnemyEntity
+    {
+        private const float Gravity = 1050f;
+        private const float MaxFallSpeed = 560f;
+
+        // Turret constants (120Hz ticks)
+        private const float TurretW = 26f;
+        private const float TurretH = 26f;
+        private const int TurretHp = 2;
+        private const float TurretRange = 420f;
+        private const int TurretChargeTicks = 78; // 0.65s
+        private const int TurretRecoverTicks = 108; // 0.90s
+        private const int TurretInitialCooldown = 42;
+        private const float TurretBoltSpeed = 320f;
+
+        // Shield sentinel constants
+        private const float ShieldW = 26f;
+        private const float ShieldH = 34f;
+        private const int ShieldHp = 3;
+        private const float ShieldDefaultPatrolPx = 96f;
+        private const float ShieldPatrolSpeed = 58f;
+        private const float ShieldAlertSpeed = 74f;
+        private const float ShieldAlertRangeX = 210f;
+        private const float ShieldAlertRangeY = 96f;
+        private const int ShieldStunTicks = 240; // 2.0s
+
+        // Stalker assassin constants
+        private const float StalkerW = 22f;
+        private const float StalkerH = 30f;
+        private const int StalkerHp = 2;
+        private const float StalkerDetectX = 280f;
+        private const float StalkerDetectY = 112f;
+        private const int StalkerTelegraphTicks = 50; // ~0.42s
+        private const int StalkerLungeTicks = 31; // ~0.26s
+        private const float StalkerLungeSpeed = 440f;
+        private const int StalkerRecoverTicks = 66; // 0.55s
+
+        private const int HitFlashMaxTicks = 12;
+        private const int InvulnOnHitTicks = 14;
+
+        public readonly string Id;
+        public readonly EnemyKind Kind;
+        public readonly float W;
+        public readonly float H;
+        public readonly int MaxHp;
+        public readonly float HomeX;
+        public readonly float HomeY;
+        public readonly float PatrolRangePx;
+
+        public float X;
+        public float Y;
+        public float PrevX;
+        public float PrevY;
+        public float Vx;
+        public float Vy;
+        public int Facing;
+        public int Hp;
+        public EnemyState State;
+        public float Telegraph;
+        public bool ShieldActive;
+        public bool Stunned;
+        public bool Alive = true;
+
+        public int HitFlashTicks;
+        public int InvulnTicks;
+
+        private int _stateTicks;
+        private int _cooldownTicks;
+        private int _stunTicks;
+        private float _aimDirX = -1f;
+        private float _aimDirY;
+        private bool _grounded;
+
+        public EnemyEntity(EnemyDef def)
+        {
+            const float tileSize = GameConstants.TileSize;
+            Id = def.Id;
+            Kind = def.Kind;
+            Facing = def.Facing.HasValue && def.Facing.Value == 1 ? 1 : -1;
+            PatrolRangePx = ResolvePatrolRangePx(def.PatrolRange);
+
+            if (def.Kind == EnemyKind.Turret)
+            {
+                W = TurretW;
+                H = TurretH;
+                MaxHp = TurretHp;
+                X = def.Tx * tileSize + (tileSize - W) * 0.5f;
+                Y = def.Ty * tileSize + (tileSize - H) * 0.5f;
+                State = EnemyState.Idle;
+                ShieldActive = false;
+                _cooldownTicks = TurretInitialCooldown;
+            }
+            else if (def.Kind == EnemyKind.Shield)
+            {
+                W = ShieldW;
+                H = ShieldH;
+                MaxHp = ShieldHp;
+                X = def.Tx * tileSize + (tileSize - W) * 0.5f;
+                Y = (def.Ty + 1) * tileSize - H;
+                State = EnemyState.Patrol;
+                ShieldActive = true;
+            }
+            else
+            {
+                W = StalkerW;
+                H = StalkerH;
+                MaxHp = StalkerHp;
+                X = def.Tx * tileSize + (tileSize - W) * 0.5f;
+                Y = (def.Ty + 1) * tileSize - H;
+                State = EnemyState.Idle;
+                ShieldActive = false;
+                _cooldownTicks = 24;
+            }
+
+            Hp = MaxHp;
+            PrevX = X;
+            PrevY = Y;
+            HomeX = X + W * 0.5f;
+            HomeY = Y + H * 0.5f;
+            _aimDirX = Facing;
+        }
+
+        public RectF GetRect()
+        {
+            return new RectF(X, Y, W, H);
+        }
+
+        public Vec2 GetCenter()
+        {
+            return new Vec2(X + W * 0.5f, Y + H * 0.5f);
+        }
+
+        public bool IsHazardousContact()
+        {
+            if (!Alive || Stunned)
+            {
+                return false;
+            }
+            if (Kind == EnemyKind.Stalker)
+            {
+                return State == EnemyState.Lunge;
+            }
+            return Kind == EnemyKind.Shield;
+        }
+
+        public void Update(EnemyUpdateContext ctx)
+        {
+            PrevX = X;
+            PrevY = Y;
+
+            if (HitFlashTicks > 0)
+            {
+                HitFlashTicks--;
+            }
+            if (InvulnTicks > 0)
+            {
+                InvulnTicks--;
+            }
+
+            if (!Alive)
+            {
+                State = EnemyState.Dead;
+                Vx = 0f;
+                Vy = 0f;
+                Telegraph = 0f;
+                return;
+            }
+
+            if (Kind == EnemyKind.Turret)
+            {
+                UpdateTurret(ctx);
+            }
+            else if (Kind == EnemyKind.Shield)
+            {
+                UpdateShield(ctx);
+            }
+            else
+            {
+                UpdateStalker(ctx);
+            }
+        }
+
+        public EnemyDamageResult Damage(
+            int amount,
+            List<GameEvent> events,
+            float fromX,
+            bool isParriedBullet)
+        {
+            if (!Alive || amount <= 0)
+            {
+                return new EnemyDamageResult(0, false, false, false, 0);
+            }
+            if (!isParriedBullet && InvulnTicks > 0)
+            {
+                return new EnemyDamageResult(0, false, false, false, 0);
+            }
+
+            float cx = X + W * 0.5f;
+            float cy = Y + H * 0.5f;
+            int effectiveDamage = amount;
+            bool shieldBroken = false;
+
+            if (Kind == EnemyKind.Shield && ShieldActive)
+            {
+                bool attackerInFront =
+                    (Facing == 1 && fromX >= cx) || (Facing == -1 && fromX <= cx);
+
+                if (!isParriedBullet && attackerInFront)
+                {
+                    HitFlashTicks = Math.Max(HitFlashTicks, 5);
+                    events.Add(new GameEvent
+                    {
+                        Type = GameEventType.ShieldBlock,
+                        X = cx + Facing * (W * 0.5f),
+                        Y = cy,
+                        Id = Id,
+                    });
+                    return new EnemyDamageResult(0, true, false, false, Facing);
+                }
+
+                // Backstab (player or Echo from behind) OR parried bullet shatters shield!
+                ShieldActive = false;
+                Stunned = true;
+                _stunTicks = ShieldStunTicks;
+                State = EnemyState.Stunned;
+                Vx = 0f;
+                shieldBroken = true;
+                effectiveDamage = amount * 2;
+                events.Add(new GameEvent
+                {
+                    Type = GameEventType.ShieldBreak,
+                    X = cx,
+                    Y = cy,
+                    Id = Id,
+                });
+            }
+            else if (Kind == EnemyKind.Shield && Stunned)
+            {
+                effectiveDamage = amount * 2;
+            }
+
+            Hp = Math.Max(0, Hp - effectiveDamage);
+            HitFlashTicks = HitFlashMaxTicks;
+            InvulnTicks = isParriedBullet ? 4 : InvulnOnHitTicks;
+
+            // Slight knockback for grounded enemies
+            if (Kind != EnemyKind.Turret)
+            {
+                int pushDir = fromX <= cx ? 1 : -1;
+                Vx = pushDir * 110f;
+            }
+
+            events.Add(new GameEvent
+            {
+                Type = GameEventType.EnemyHit,
+                X = cx,
+                Y = cy,
+                Id = Id,
+                Intensity = (shieldBroken || isParriedBullet) ? 1.4f : 1.0f,
+            });
+
+            if (Hp <= 0)
+            {
+                Alive = false;
+                State = EnemyState.Dead;
+                ShieldActive = false;
+                Telegraph = 0f;
+                Vx = 0f;
+                Vy = 0f;
+                events.Add(new GameEvent
+                {
+                    Type = GameEventType.EnemyDie,
+                    X = cx,
+                    Y = cy,
+                    Id = Id,
+                    Kind = Kind,
+                });
+                return new EnemyDamageResult(effectiveDamage, false, shieldBroken, true, 0);
+            }
+
+            return new EnemyDamageResult(effectiveDamage, false, shieldBroken, false, 0);
+        }
+
+        public void HashInto(Fnv1aHasher h)
+        {
+            h.String(Id)
+                .String(KindToString(Kind))
+                .Float(X)
+                .Float(Y)
+                .Float(Vx)
+                .Float(Vy)
+                .Int(Facing)
+                .Int(Hp)
+                .String(StateToString(State))
+                .Float(Telegraph)
+                .Bool(ShieldActive)
+                .Bool(Stunned)
+                .Bool(Alive)
+                .Int(HitFlashTicks)
+                .Int(InvulnTicks)
+                .Int(_stateTicks)
+                .Int(_cooldownTicks)
+                .Int(_stunTicks)
+                .Float(_aimDirX)
+                .Float(_aimDirY);
+        }
+
+        public EnemyView ToView()
+        {
+            return new EnemyView
+            {
+                Id = Id,
+                Kind = Kind,
+                X = X,
+                Y = Y,
+                PrevX = PrevX,
+                PrevY = PrevY,
+                Vx = Vx,
+                Vy = Vy,
+                W = W,
+                H = H,
+                Facing = Facing,
+                Hp = Hp,
+                MaxHp = MaxHp,
+                State = StateToString(State),
+                Telegraph = Telegraph,
+                ShieldActive = ShieldActive,
+                Stunned = Stunned,
+                Alive = Alive,
+                HitFlash = (float)HitFlashTicks / HitFlashMaxTicks,
+            };
+        }
+
+        private void UpdateTurret(EnemyUpdateContext ctx)
+        {
+            float cx = X + W * 0.5f;
+            float cy = Y + H * 0.5f;
+            float px = ctx.PlayerRect.X + ctx.PlayerRect.W * 0.5f;
+            float py = ctx.PlayerRect.Y + ctx.PlayerRect.H * 0.5f;
+
+            float dx = px - cx;
+            float dy = py - cy;
+            float dist = (float)Math.Sqrt((double)dx * dx + (double)dy * dy);
+
+            if (State == EnemyState.Idle)
+            {
+                Telegraph = 0f;
+                if (_cooldownTicks > 0)
+                {
+                    _cooldownTicks--;
+                    return;
+                }
+
+                if (ctx.PlayerAlive && dist > 1f && dist <= TurretRange)
+                {
+                    RaycastHit hit = Physics2D.RaycastWorld(ctx.Level, ctx.ExtraSolids, cx, cy, px, py);
+                    ctx.Rays.Add(new RayDebug
+                    {
+                        X1 = cx,
+                        Y1 = cy,
+                        X2 = hit.Hit ? hit.X : px,
+                        Y2 = hit.Hit ? hit.Y : py,
+                        Hit = hit.Hit,
+                        Label = Id + ":los",
+                    });
+
+                    if (!hit.Hit)
+                    {
+                        Facing = dx >= 0f ? 1 : -1;
+                        _aimDirX = dx / dist;
+                        _aimDirY = dy / dist;
+                        State = EnemyState.Charge;
+                        _stateTicks = 0;
+                        Telegraph = 0f;
+                    }
+                }
+                return;
+            }
+
+            if (State == EnemyState.Charge)
+            {
+                _stateTicks++;
+                Telegraph = Math.Min(1f, (float)_stateTicks / TurretChargeTicks);
+
+                // Track player during early/mid charge, lock final 12 ticks for crisp readability
+                if (ctx.PlayerAlive && dist > 1f && _stateTicks <= TurretChargeTicks - 12)
+                {
+                    Facing = dx >= 0f ? 1 : -1;
+                    _aimDirX = dx / dist;
+                    _aimDirY = dy / dist;
+                }
+
+                if (_stateTicks >= TurretChargeTicks)
+                {
+                    float muzzleX = cx + _aimDirX * 14f;
+                    float muzzleY = cy + _aimDirY * 14f;
+                    ctx.SpawnBullet(
+                        muzzleX,
+                        muzzleY,
+                        _aimDirX * TurretBoltSpeed,
+                        _aimDirY * TurretBoltSpeed,
+                        BulletOwner.Enemy,
+                        5f);
+                    ctx.Events.Add(new GameEvent
+                    {
+                        Type = GameEventType.BulletFire,
+                        X = muzzleX,
+                        Y = muzzleY,
+                        Owner = BulletOwner.Enemy,
+                    });
+                    State = EnemyState.Recover;
+                    _stateTicks = 0;
+                    Telegraph = 0f;
+                }
+                return;
+            }
+
+            // Recover
+            Telegraph = 0f;
+            _stateTicks++;
+            if (_stateTicks >= TurretRecoverTicks)
+            {
+                State = EnemyState.Idle;
+                _stateTicks = 0;
+                _cooldownTicks = 12;
+            }
+        }
+
+        private void UpdateShield(EnemyUpdateContext ctx)
+        {
+            float cx = X + W * 0.5f;
+            float cy = Y + H * 0.5f;
+            float px = ctx.PlayerRect.X + ctx.PlayerRect.W * 0.5f;
+            float py = ctx.PlayerRect.Y + ctx.PlayerRect.H * 0.5f;
+
+            if (Stunned)
+            {
+                State = EnemyState.Stunned;
+                Telegraph = 0f;
+                Vx *= 0.85f;
+                if (Math.Abs(Vx) < 2f)
+                {
+                    Vx = 0f;
+                }
+                _stunTicks--;
+                if (_stunTicks <= 0)
+                {
+                    Stunned = false;
+                    ShieldActive = true;
+                    State = EnemyState.Patrol;
+                }
+                ApplyGroundPhysics(ctx);
+                return;
+            }
+
+            float dx = px - cx;
+            float dy = py - cy;
+            bool seesPlayer =
+                ctx.PlayerAlive &&
+                Math.Abs(dx) <= ShieldAlertRangeX &&
+                Math.Abs(dy) <= ShieldAlertRangeY;
+
+            if (seesPlayer)
+            {
+                State = EnemyState.Alert;
+                if (Math.Abs(dx) > 10f)
+                {
+                    Facing = dx >= 0f ? 1 : -1;
+                }
+                float nextCenterX = cx + Facing * ShieldAlertSpeed * GameConstants.FixedDtF;
+                bool withinPatrol = Math.Abs(nextCenterX - HomeX) <= PatrolRangePx + 16f;
+                bool hasFloorAhead = HasFloorAhead(ctx.Level, Facing);
+                if (withinPatrol && hasFloorAhead && Math.Abs(dx) > 26f)
+                {
+                    Vx = Facing * ShieldAlertSpeed;
+                }
+                else
+                {
+                    Vx = 0f;
+                }
+            }
+            else
+            {
+                State = EnemyState.Patrol;
+                bool atPatrolLimit =
+                    (Facing == 1 && cx >= HomeX + PatrolRangePx) ||
+                    (Facing == -1 && cx <= HomeX - PatrolRangePx);
+                bool hasFloorAhead = HasFloorAhead(ctx.Level, Facing);
+
+                if (atPatrolLimit || !hasFloorAhead)
+                {
+                    Facing = Facing == 1 ? -1 : 1;
+                }
+                Vx = Facing * ShieldPatrolSpeed;
+            }
+
+            bool hitX = ApplyGroundPhysics(ctx);
+            if (hitX && State == EnemyState.Patrol)
+            {
+                Facing = Facing == 1 ? -1 : 1;
+            }
+        }
+
+        private void UpdateStalker(EnemyUpdateContext ctx)
+        {
+            float cx = X + W * 0.5f;
+            float cy = Y + H * 0.5f;
+            float px = ctx.PlayerRect.X + ctx.PlayerRect.W * 0.5f;
+            float py = ctx.PlayerRect.Y + ctx.PlayerRect.H * 0.5f;
+            float dx = px - cx;
+            float dy = py - cy;
+
+            if (State == EnemyState.Idle)
+            {
+                Telegraph = 0f;
+                Vx *= 0.82f;
+                if (Math.Abs(Vx) < 2f)
+                {
+                    Vx = 0f;
+                }
+
+                if (_cooldownTicks > 0)
+                {
+                    _cooldownTicks--;
+                }
+                else if (ctx.PlayerAlive &&
+                         Math.Abs(dx) <= StalkerDetectX &&
+                         Math.Abs(dy) <= StalkerDetectY)
+                {
+                    RaycastHit los = Physics2D.RaycastWorld(ctx.Level, ctx.ExtraSolids, cx, cy, px, py);
+                    if (!los.Hit)
+                    {
+                        Facing = dx >= 0f ? 1 : -1;
+                        State = EnemyState.Telegraph;
+                        _stateTicks = 0;
+                        Telegraph = 0f;
+                        Vx = 0f;
+                    }
+                }
+
+                ApplyGroundPhysics(ctx);
+                return;
+            }
+
+            if (State == EnemyState.Telegraph)
+            {
+                _stateTicks++;
+                Telegraph = Math.Min(1f, (float)_stateTicks / StalkerTelegraphTicks);
+                Vx = 0f;
+
+                if (ctx.PlayerAlive && _stateTicks <= (int)Math.Floor(StalkerTelegraphTicks * 0.6))
+                {
+                    Facing = dx >= 0f ? 1 : -1;
+                }
+
+                ApplyGroundPhysics(ctx);
+
+                if (_stateTicks >= StalkerTelegraphTicks)
+                {
+                    State = EnemyState.Lunge;
+                    _stateTicks = 0;
+                    Telegraph = 1f;
+                    Vx = Facing * StalkerLungeSpeed;
+                }
+                return;
+            }
+
+            if (State == EnemyState.Lunge)
+            {
+                _stateTicks++;
+                Telegraph = 0f;
+                Vx = Facing * StalkerLungeSpeed;
+                bool hitX = ApplyGroundPhysics(ctx);
+
+                // Avoid lunging off a cliff into spikes
+                bool floorAhead = HasFloorAhead(ctx.Level, Facing);
+                if (hitX || (!floorAhead && _grounded) || _stateTicks >= StalkerLungeTicks)
+                {
+                    State = EnemyState.Recover;
+                    _stateTicks = 0;
+                    Vx = 0f;
+                }
+                return;
+            }
+
+            // Recover
+            Telegraph = 0f;
+            Vx *= 0.8f;
+            if (Math.Abs(Vx) < 2f)
+            {
+                Vx = 0f;
+            }
+            _stateTicks++;
+            ApplyGroundPhysics(ctx);
+
+            if (_stateTicks >= StalkerRecoverTicks)
+            {
+                State = EnemyState.Idle;
+                _stateTicks = 0;
+                _cooldownTicks = 18;
+            }
+        }
+
+        private bool HasFloorAhead(LevelData level, int dir)
+        {
+            const float tileSize = GameConstants.TileSize;
+            float probeX = dir == 1 ? X + W + 4f : X - 4f;
+            float probeY = Y + H + 4f;
+            int tx = (int)Math.Floor((double)probeX / tileSize);
+            int ty = (int)Math.Floor((double)probeY / tileSize);
+            TileType tileBelow = Physics2D.GetTile(level, tx, ty);
+            if (!IsSupportTile(tileBelow))
+            {
+                return false;
+            }
+            int bodyTx = tx;
+            int bodyTy = (int)Math.Floor((double)(Y + H - 4f) / tileSize);
+            return Physics2D.GetTile(level, bodyTx, bodyTy) != TileType.Spike;
+        }
+
+        private bool ApplyGroundPhysics(EnemyUpdateContext ctx)
+        {
+            Vy = Math.Min(MaxFallSpeed, Vy + Gravity * GameConstants.FixedDtF);
+            MoveResult res = Physics2D.MoveAndCollide(
+                ctx.Level,
+                ctx.ExtraSolids,
+                new RectF(X, Y, W, H),
+                Vx,
+                Vy,
+                GameConstants.FixedDtF,
+                false);
+            X = res.X;
+            Y = res.Y;
+            Vx = res.Vx;
+            Vy = res.Vy;
+            _grounded = res.Grounded;
+            return res.HitX;
+        }
+
+        private static float ResolvePatrolRangePx(int? raw)
+        {
+            if (!raw.HasValue || raw.Value <= 0)
+            {
+                return ShieldDefaultPatrolPx;
+            }
+            return raw.Value <= 16 ? raw.Value * GameConstants.TileSize : raw.Value;
+        }
+
+        private static bool IsSupportTile(TileType tile)
+        {
+            return tile == TileType.Solid || tile == TileType.OneWay;
+        }
+
+        private static string KindToString(EnemyKind kind)
+        {
+            switch (kind)
+            {
+                case EnemyKind.Turret: return "turret";
+                case EnemyKind.Shield: return "shield";
+                case EnemyKind.Stalker: return "stalker";
+                default: return "turret";
+            }
+        }
+
+        private static string StateToString(EnemyState state)
+        {
+            switch (state)
+            {
+                case EnemyState.Idle: return "idle";
+                case EnemyState.Charge: return "charge";
+                case EnemyState.Recover: return "recover";
+                case EnemyState.Patrol: return "patrol";
+                case EnemyState.Alert: return "alert";
+                case EnemyState.Stunned: return "stunned";
+                case EnemyState.Telegraph: return "telegraph";
+                case EnemyState.Lunge: return "lunge";
+                case EnemyState.Dead: return "dead";
+                default: return "idle";
+            }
+        }
+    }
+}
