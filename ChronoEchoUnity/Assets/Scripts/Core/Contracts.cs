@@ -497,6 +497,8 @@ namespace ChronoEcho.Core
         public float SlashDirX;
         public float SlashDirY;
         public float Progress;
+        public int PlaybackRemainingTicks;
+        public int HoldRemainingTicks;
         public IReadOnlyList<Vec2> RecordingPath = Array.Empty<Vec2>();
     }
 
@@ -684,8 +686,11 @@ namespace ChronoEcho.Core
         BulletFire = 23,
     }
 
+    public enum DamageSource { Unknown, Spike, Fall, Enemy, Boss, Projectile }
+
     public struct GameEvent
     {
+        public DamageSource Source;
         public GameEventType Type;
         public float X;
         public float Y;

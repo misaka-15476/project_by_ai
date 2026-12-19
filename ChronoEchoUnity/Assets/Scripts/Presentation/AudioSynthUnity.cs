@@ -20,6 +20,11 @@ namespace ChronoEcho.Presentation
         private readonly Dictionary<GameEventType, AudioClip> _clips = new Dictionary<GameEventType, AudioClip>(24);
         private readonly List<AudioSource> _voices = new List<AudioSource>(VoicePoolSize);
         private AudioClip _plateOffClip;
+        private readonly Dictionary<GameEventType, AudioClip> _imported = new Dictionary<GameEventType, AudioClip>();
+        private AudioClip _respawn;
+        private AudioSource _music;
+        private readonly Dictionary<string, AudioClip> _tracks = new Dictionary<string, AudioClip>();
+        private string _trackName;
         private int _nextVoice;
         private bool _initialized;
 
@@ -64,6 +69,57 @@ namespace ChronoEcho.Presentation
             }
 
             BuildAllClips();
+            // Imported resources are owned by Unity. Only destroy the legacy generated clips.
+            void Bind(GameEventType type, string name)
+            {
+                var clip = Resources.Load<AudioClip>("Audio/SFX/" + name);
+                if (clip != null) _imported[type] = clip;
+            }
+            Bind(GameEventType.EchoRecordStart, "echo_record_start");
+            Bind(GameEventType.EchoSpawn, "echo_release");
+            Bind(GameEventType.EchoClear, "echo_disappear");
+            Bind(GameEventType.EchoBounce, "echo_bounce");
+            Bind(GameEventType.PlateToggle, "gate_open");
+            Bind(GameEventType.Slash, "sword_swing");
+            Bind(GameEventType.EnemyHit, "sword_hit");
+            Bind(GameEventType.ShieldBlock, "shield_block");
+            Bind(GameEventType.Parry, "perfect_parry");
+            Bind(GameEventType.ShieldBreak, "shield_break");
+            Bind(GameEventType.PlayerHit, "player_hurt");
+            _respawn = Resources.Load<AudioClip>("Audio/SFX/player_respawn");
+            _music = gameObject.AddComponent<AudioSource>();
+            _music.playOnAwake = false;
+            _music.loop = true;
+            _music.spatialBlend = 0;
+            ApplyMixerState();
+        }
+
+        public void PlayRespawn()
+        {
+            if (_respawn != null && !_muted) _voices[0].PlayOneShot(_respawn);
+        }
+
+        public void UpdateMusic(WorldView view)
+        {
+            if (view.Mode == GameMode.Paused)
+            {
+                if (_music.isPlaying) _music.Pause();
+                return;
+            }
+            string name = view.Mode == GameMode.Title ? "Echoes_of_Tomorrow"
+                : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Protocol_Collapse" : "ARCHON_0")
+                : view.StyleCombo > 0 ? "Temporal_Rush" : "Broken_Clockwork";
+            if (name == _trackName)
+            {
+                if (_music.clip != null && !_music.isPlaying) _music.UnPause();
+                return;
+            }
+            _trackName = name;
+            if (!_tracks.TryGetValue(name, out var clip))
+                _tracks[name] = clip = Resources.Load<AudioClip>("Audio/BGM/" + name);
+            _music.Stop();
+            _music.clip = clip;
+            if (clip != null) _music.Play();
         }
 
         public void PlayEvent(GameEvent ev)
@@ -111,17 +167,25 @@ namespace ChronoEcho.Presentation
             AudioSource voice = _voices[_nextVoice];
             _nextVoice = (_nextVoice + 1) % _voices.Count;
             voice.pitch = pitch;
-            voice.PlayOneShot(clip, Mathf.Clamp01(_volume * gain));
+            voice.PlayOneShot(clip, Mathf.Clamp01(gain));
+        }
+
+        public void StopVoices()
+        {
+            foreach (AudioSource voice in _voices)
+                if (voice != null) voice.Stop();
         }
 
         private AudioClip GetClip(GameEventType type)
         {
+            if (_imported.TryGetValue(type, out AudioClip imported)) return imported;
             return _clips.TryGetValue(type, out AudioClip clip) ? clip : null;
         }
 
         private void ApplyMixerState()
         {
             float v = _muted ? 0f : _volume;
+            if (_music != null) _music.volume = v * 0.5f;
             for (int i = 0; i < _voices.Count; i++)
             {
                 if (_voices[i] != null)

@@ -515,6 +515,8 @@ namespace ChronoEcho.Core
             if (Phase == 1 && Hp <= BossPhase2Hp)
             {
                 Phase = 2;
+                // Let the boss reacquire facing before a lingering melee hit can break the new shield.
+                InvulnTicks = IdleTicksP2;
                 ShieldActive = true;
                 StaggerTicks = 0;
                 _aegisParryHits = 0;

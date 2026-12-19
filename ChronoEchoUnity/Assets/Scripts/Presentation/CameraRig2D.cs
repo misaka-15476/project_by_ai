@@ -42,9 +42,11 @@ namespace ChronoEcho.Presentation
             set => _targetCamera = value;
         }
 
+        public bool ShakeEnabled { get; set; } = true;
+
         public void AddShake(float amount)
         {
-            if (amount <= 0f) return;
+            if (!ShakeEnabled || amount <= 0f) return;
             _trauma = Mathf.Clamp01(_trauma + amount);
         }
 
@@ -104,7 +106,7 @@ namespace ChronoEcho.Presentation
 
             // Trauma-based squared screen shake (purely visual)
             Vector2 shakeOffset = Vector2.zero;
-            if (_trauma > 0.0001f)
+            if (ShakeEnabled && _trauma > 0.0001f)
             {
                 _shakeClock += safeDt * 38f;
                 float shake = _trauma * _trauma * _maxShakeUnits;

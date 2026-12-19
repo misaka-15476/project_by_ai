@@ -66,6 +66,12 @@ namespace ChronoEcho.Presentation
         private GUIStyle _buttonStyle;
         private GUIStyle _accentButtonStyle;
         private bool _guiReady;
+        private bool _hintsEnabled;
+        private string _notice;
+        private int _noticeUntil;
+        private float _previousBest;
+        private const string HintKey = "ChronoEcho.Hints";
+        private const string ShakeKey = "ChronoEcho.Shake";
 
         public WorldView CurrentView => _currentView;
         // Exposed for TechXRayGizmos & ReplayInspectorWindow read/debug inspection;
@@ -98,6 +104,8 @@ namespace ChronoEcho.Presentation
             _audio.EnsureInitialized();
             _audio.Muted = _saveData.Muted;
             _audio.Volume = _saveData.Volume;
+            _hintsEnabled = PlayerPrefs.GetInt(HintKey, 1) != 0;
+            _cameraRig.ShakeEnabled = PlayerPrefs.GetInt(ShakeKey, 1) != 0;
 
             _presenter.EnsureInitialized();
             _presenter.ShowXRay = _showXRay;
@@ -186,6 +194,9 @@ namespace ChronoEcho.Presentation
         {
             FlushInputs();
             _clearHandled = false;
+            _noticeUntil = 0;
+            _previousBest = 0;
+            _audio.StopVoices();
             _lastClearWasNewBest = false;
             _lastDeterminismReport = null;
 
@@ -202,6 +213,9 @@ namespace ChronoEcho.Presentation
             if (_engine == null) return;
             FlushInputs();
             _clearHandled = false;
+            _noticeUntil = 0;
+            _previousBest = 0;
+            _audio.StopVoices();
             _lastClearWasNewBest = false;
             _engine.Restart();
             _currentView = _engine.GetWorldView();
@@ -215,6 +229,9 @@ namespace ChronoEcho.Presentation
             if (_engine == null) return;
             FlushInputs();
             _clearHandled = false;
+            _noticeUntil = 0;
+            _previousBest = 0;
+            _audio.StopVoices();
             _engine.SetMode(GameMode.Title);
             _currentView = _engine.GetWorldView();
             _cameraRig.SnapTo(_currentView);
@@ -268,18 +285,23 @@ namespace ChronoEcho.Presentation
             if (_engine == null) return;
 
             PollHotkeys();
+            if (_currentView.Mode != GameMode.Paused) SaveVolume();
             PollGameplayInputs();
 
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
             EngineTickResult tickRes = _engine.Tick(dt, ConsumeInputForTick);
             _lastAlpha = tickRes.Alpha;
+            bool wasDead = _currentView.Player != null && !_currentView.Player.Alive;
             _currentView = _engine.GetWorldView();
+            if (wasDead && _currentView.Player.Alive) _audio.PlayRespawn();
+            _audio.UpdateMusic(_currentView);
 
             if (tickRes.Events != null && tickRes.Events.Count > 0)
             {
                 for (int i = 0; i < tickRes.Events.Count; i++)
                 {
                     _audio.PlayEvent(tickRes.Events[i]);
+                    ShowFeedback(tickRes.Events[i]);
                 }
             }
 
@@ -321,6 +343,8 @@ namespace ChronoEcho.Presentation
 
             if (isOfficialBuiltin && _saveData != null)
             {
+                if (_saveData.Stages.TryGetValue(view.Level.Id, out StageRecord previous))
+                    _previousBest = previous.BestTimeSec;
                 var result = SaveStore.RecordStageCompletion(
                     _saveData,
                     view.Level.Id,
@@ -570,6 +594,14 @@ namespace ChronoEcho.Presentation
 #endif
         }
 
+        private bool _volumeDirty;
+        private void SaveVolume()
+        {
+            if (!_volumeDirty) return;
+            SaveStore.SaveSaveData(_saveData, _storage);
+            _volumeDirty = false;
+        }
+
         private void ToggleMute()
         {
             _audio.Muted = !_audio.Muted;
@@ -683,8 +715,11 @@ namespace ChronoEcho.Presentation
             }
             else
             {
-                DrawTopHudBar();
-                DrawBossBar();
+                if (mode == GameMode.Playing && !_currentView.Cleared)
+                {
+                    DrawTopHudBar();
+                    DrawBossBar();
+                }
 
                 if (mode == GameMode.Paused)
                 {
@@ -707,7 +742,7 @@ namespace ChronoEcho.Presentation
             if (Screen.width <= 0 || Screen.height <= 0) return;
             const float w = 1160f;
             const float h = 540f;
-            float scale = Mathf.Min(1f, Screen.width / (w + 24f), Screen.height / (h + 24f));
+            float scale = Mathf.Min(1.6f, Screen.width / (w + 24f), Screen.height / (h + 24f));
             Matrix4x4 previous = GUI.matrix;
             GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), new Vector2(Screen.width, Screen.height) * 0.5f);
             Rect box = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
@@ -716,7 +751,7 @@ namespace ChronoEcho.Presentation
             GUILayout.BeginArea(new Rect(box.x + 18f, box.y + 16f, box.width - 36f, box.height - 32f));
 
             GUILayout.Label("CHRONO-ECHO // 时序回响", _titleStyle);
-            GUILayout.Label("120Hz 确定性时序残影动作平台  ·  Unity 2022.3 LTS", _subtitleStyle);
+            GUILayout.Label("录下过去的动作，和残影一起穿过钟城  ·  1–5 选关", _subtitleStyle);
             GUILayout.Space(14f);
 
             // Built-in stage cards
@@ -746,7 +781,7 @@ namespace ChronoEcho.Presentation
                 if (rec != null)
                 {
                     GUILayout.Label("标准最佳: " + rec.BestRank + " · " + rec.BestTimeSec.ToString("F2") + "s", _monoStyle);
-                    GUILayout.Label("弹反: " + rec.BestParries + (rec.Deathless ? " · 无伤" : string.Empty), _monoStyle);
+                    GUILayout.Label("弹反: " + rec.BestParries + (rec.Deathless ? " · 零死亡" : string.Empty), _monoStyle);
                 }
                 else
                 {
@@ -800,76 +835,138 @@ namespace ChronoEcho.Presentation
             GUI.matrix = previous;
         }
 
+        private void ShowFeedback(GameEvent ev)
+        {
+            string cause = ev.Source switch
+            {
+                DamageSource.Spike => "尖刺",
+                DamageSource.Fall => "坠落",
+                DamageSource.Enemy => "敌人碰撞",
+                DamageSource.Boss => "首领撞击",
+                DamageSource.Projectile => "弹体",
+                _ => "受击"
+            };
+            string text = ev.Type switch
+            {
+                GameEventType.ShieldBlock => "正面被挡 · 反射炮弹或用残影夹击",
+                GameEventType.ShieldBreak => "护盾破碎 · 追击！",
+                GameEventType.BossPhase2 => "第二阶段 · 留意五发齐射",
+                GameEventType.BossStagger => "首领失衡 · 趁现在进攻",
+                GameEventType.PlayerDie => cause + " · 返回复活点",
+                GameEventType.PlayerHit => cause + " · 冲刺脱离",
+                GameEventType.Checkpoint => "检查点已激活",
+                GameEventType.Parry => "弹反成功",
+                _ => null
+            };
+            if (text == null) return;
+            _notice = text;
+            _noticeUntil = _currentView.Tick + (ev.Type == GameEventType.Parry ? 72 : 156);
+        }
+
+        private string NearbyHint(PlayerView p)
+        {
+            if (!_hintsEnabled) return null;
+            var hints = _currentView.Level.Hints;
+            if (hints == null) return null;
+            float x = (p.X + p.W * 0.5f) / GameConstants.TileSize;
+            float y = (p.Y + p.H * 0.5f) / GameConstants.TileSize;
+            float best = 42f;
+            string text = null;
+            foreach (var hint in hints)
+            {
+                float dx = x - hint.Tx;
+                float dy = y - hint.Ty;
+                float distance = dx * dx + dy * dy * 0.35f;
+                if (distance >= best) continue;
+                best = distance;
+                text = hint.Text;
+            }
+            return text;
+        }
+
         private void DrawTopHudBar()
         {
-            if (_currentView == null || Screen.width <= 20) return;
-            if (Screen.width >= 280 && Screen.height >= 82)
+            if (Screen.width <= 20 || Screen.height <= 20) return;
+            var p = _currentView.Player;
+            var e = _currentView.Echo;
+            if (p == null) return;
+            var previous = GUI.matrix;
+            float scale = Mathf.Min(Screen.width / 1120f, Screen.height / 630f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            float width = Screen.width / scale;
+            GUI.DrawTexture(new Rect(0, 0, width, 48), _texBgDark);
+            GUI.Label(new Rect(16, 10, 180, 28), _currentView.Level.Name, _headerStyle);
+            GUI.Label(new Rect(204, 10, 110, 28), $"生命  {p.Hp} / {p.MaxHp}", _labelStyle);
+            GUI.Label(new Rect(315, 10, 100, 28), p.DashReady ? "冲刺就绪" : "冲刺恢复中", _labelStyle);
+
+            string echo = "E  录制残影";
+            float ratio = 0f;
+            if (p.EchoState == EchoState.Recording)
             {
-                Rect badge = new Rect(10f, 50f, 260f, 28f);
-                GUI.DrawTexture(badge, _texBgPanel);
-                GUI.Label(badge, $" STYLE {_currentView.DynamicStyleRank}  ×{_currentView.StyleCombo}  {_currentView.StylePoints} pts", _headerStyle);
+                echo = $"录制 {p.EchoRecordTicks * GameConstants.FixedDtF:F1}s  ·  E 释放";
+                ratio = p.EchoRecordTicks / (float)Math.Max(1, p.EchoMaxTicks);
             }
-            Rect bar = new Rect(0f, 0f, Screen.width, 46f);
-            GUI.DrawTexture(bar, _texBgDark);
-
-            PlayerView p = _currentView.Player;
-            LevelData lv = _currentView.Level;
-
-            GUILayout.BeginArea(new Rect(10f, 6f, Screen.width - 20f, 34f));
-            GUILayout.BeginHorizontal();
-
-            string originTag = _levelOrigin == "builtin" ? "[官方]" : ("[" + _levelOrigin.ToUpperInvariant() + "]");
-            GUILayout.Label((lv != null ? lv.Name : "STAGE") + " " + originTag, _headerStyle, GUILayout.Width(170f));
-
-            GUILayout.Label("TIME " + _currentView.ElapsedSec.ToString("F2") + "s", _monoStyle, GUILayout.Width(96f));
-            GUILayout.Label("RANK " + _currentView.Rank, _headerStyle, GUILayout.Width(68f));
-
-            if (p != null)
+            else if (e.Active)
             {
-                GUILayout.Label("HP " + p.Hp + "/" + p.MaxHp, _labelStyle, GUILayout.Width(64f));
-                GUILayout.Label(p.DashReady ? "DASH READY" : "DASH CD", _monoStyle, GUILayout.Width(86f));
+                string phase = e.PlaybackRemainingTicks > 0 ? "回放" : "停留";
+                float left = (e.PlaybackRemainingTicks + e.HoldRemainingTicks) * GameConstants.FixedDtF;
+                echo = $"残影{phase}  ·  剩余 {left:F1}s";
+                ratio = 1f - e.Progress;
+            }
+            GUI.Label(new Rect(430, 4, 224, 26), echo, _headerStyle);
+            GUI.DrawTexture(new Rect(432, 32, 178, 5), _texBarTrack);
+            if (ratio > 0) GUI.DrawTexture(new Rect(432, 32, 178 * Mathf.Clamp01(ratio), 5), _texViolet);
+            GUI.Label(new Rect(654, 10, 110, 28), $"{_currentView.ElapsedSec:F2} 秒", _labelStyle);
+            GUI.Label(new Rect(758, 10, 142, 28), $"弹反 {_currentView.ParryCount}   死亡 {_currentView.DeathCount}", _labelStyle);
+            bool pause = GUI.Button(new Rect(width - 206, 9, 110, 30), "暂停 / 设置  Esc", _buttonStyle);
+            bool retry = GUI.Button(new Rect(width - 88, 9, 74, 30), "重开 R", _buttonStyle);
+            string tip = _currentView.Tick < _noticeUntil ? _notice : NearbyHint(p);
+            if (!string.IsNullOrEmpty(tip) && !_showXRay)
+            {
+                GUI.DrawTexture(new Rect(width / 2 - 206, 62, 412, 38), _texBgPanel);
+                GUI.Label(new Rect(width / 2 - 190, 68, 380, 28), tip, _headerStyle);
+            }
+            if (_currentView.StyleCombo > 0)
+                GUI.Label(new Rect(18, 62, 274, 32), $"连击  {_currentView.DynamicStyleRank}  ×{_currentView.StyleCombo}   {_currentView.StylePoints} 分", _headerStyle);
+            if (!_showXRay) DrawGateLabels(scale, width);
+            GUI.matrix = previous;
+            if (pause)
+            {
+                FlushInputs();
+                _engine.SetMode(GameMode.Paused);
+                _currentView = _engine.GetWorldView();
+            }
+            if (retry) RestartStage();
+        }
 
-                string echoText = p.EchoState == EchoState.Recording
-                    ? "ECHO REC " + p.EchoRecordTicks + "/" + p.EchoMaxTicks
-                    : (p.EchoState == EchoState.Active ? "ECHO ACTIVE" : "ECHO IDLE [E]");
-                GUILayout.Label(echoText, _monoStyle, GUILayout.Width(135f));
-
-                // Compact Echo progress bar
-                Rect echoBarRect = GUILayoutUtility.GetRect(78f, 14f, GUILayout.Width(78f));
-                echoBarRect.y += 6f;
-                GUI.DrawTexture(echoBarRect, _texBarTrack);
-                float ratio = p.EchoState == EchoState.Recording
-                    ? (p.EchoMaxTicks > 0 ? Mathf.Clamp01(p.EchoRecordTicks / (float)p.EchoMaxTicks) : 0f)
-                    : (p.EchoState == EchoState.Active && _currentView.Echo != null ? Mathf.Clamp01(_currentView.Echo.Progress) : 0f);
-                if (ratio > 0.001f)
+        private void DrawGateLabels(float scale, float width)
+        {
+            var gates = _currentView.Gates;
+            if (gates.Count == 0) return;
+            Camera cam = _cameraRig.TargetCamera;
+            float height = _currentView.Level.Height * GameConstants.TileSize;
+            void Tag(float x, float y, string text, bool active)
+            {
+                Vector3 pos = cam.WorldToScreenPoint(WorldPresenter.WorldToUnity(x, y, height));
+                float left = pos.x / scale - 22;
+                float top = (Screen.height - pos.y) / scale - 27;
+                if (left < 0 || left + 44 > width || top < 105) return;
+                GUI.DrawTexture(new Rect(left, top, 44, 24), _texBgDark);
+                GUI.Label(new Rect(left + 2, top, 42, 24), text, active ? _headerStyle : _labelStyle);
+            }
+            for (int i = 0; i < _currentView.Plates.Count; i++)
+            {
+                var plate = _currentView.Plates[i];
+                string id = (i + 1).ToString();
+                Tag(plate.X + plate.W / 2, plate.Y - 37, "板 " + id, plate.Pressed);
+                for (int j = 0; j < gates.Count; j++)
                 {
-                    GUI.DrawTexture(new Rect(echoBarRect.x, echoBarRect.y, echoBarRect.width * ratio, echoBarRect.height), _texViolet);
+                    var gate = gates[j];
+                    if (gate.PlateId != plate.Id) continue;
+                    Tag(gate.X + gate.W / 2, gate.Y + gate.H - 56 - (j % 2) * 24,
+                        id + (gate.Open ? " 开" : " 锁"), gate.Open);
                 }
             }
-
-            GUILayout.Label("PARRY " + _currentView.ParryCount + "  DEATH " + _currentView.DeathCount, _labelStyle, GUILayout.Width(138f));
-
-            GUILayout.FlexibleSpace();
-
-            if (GUILayout.Button(_audio.Muted ? "M:静音" : "M:音效", _buttonStyle, GUILayout.Width(64f), GUILayout.Height(26f)))
-            {
-                ToggleMute();
-            }
-            if (GUILayout.Button(_showXRay ? "F2:开" : "F2:透视", _buttonStyle, GUILayout.Width(68f), GUILayout.Height(26f)))
-            {
-                ShowXRay = !ShowXRay;
-            }
-            if (GUILayout.Button("R:重开", _buttonStyle, GUILayout.Width(60f), GUILayout.Height(26f)))
-            {
-                RestartStage();
-            }
-            if (GUILayout.Button("标题", _buttonStyle, GUILayout.Width(52f), GUILayout.Height(26f)))
-            {
-                ReturnToTitle();
-            }
-
-            GUILayout.EndHorizontal();
-            GUILayout.EndArea();
         }
 
         private void DrawBossBar()
@@ -881,11 +978,16 @@ namespace ChronoEcho.Presentation
             Rect box = new Rect((Screen.width - w) * 0.5f, Screen.height - 76f, w, 58f);
             GUI.DrawTexture(box, _texBgDark);
 
-            string status = boss.StaggerTimer > 0f
-                ? "STAGGERED"
-                : (boss.ShieldActive ? "SHIELDED" : (string.IsNullOrEmpty(boss.State) ? "ACTIVE" : boss.State.ToUpperInvariant()));
-            string title = (string.IsNullOrEmpty(boss.Name) ? "ARCHON-0" : boss.Name)
-                + "  //  PHASE " + boss.Phase + "  [" + status + "]   HP " + boss.Hp + "/" + boss.MaxHp;
+            string status = boss.State switch
+            {
+                "telegraph_lance" => "长枪蓄力 · 突刺时按 J",
+                "lance_lunge" => "突刺！",
+                "telegraph_volley" => "齐射蓄力 · 迎弹斩击",
+                "volley_fire" => "齐射",
+                "stagger" => "失衡 · 进攻",
+                _ => boss.ShieldActive ? "正面有盾 · 绕后" : "警戒"
+            };
+            string title = $"墨骸执行者   /   阶段 {boss.Phase}     {status}     {boss.Hp}/{boss.MaxHp}";
 
             GUI.Label(new Rect(box.x + 12f, box.y + 6f, box.width - 24f, 20f), title, _headerStyle);
 
@@ -898,11 +1000,32 @@ namespace ChronoEcho.Presentation
 
         private void DrawPauseOverlay()
         {
-            Rect box = new Rect((Screen.width - 320f) * 0.5f, (Screen.height - 210f) * 0.5f, 320f, 210f);
+            Rect box = new Rect((Screen.width - 400f) * 0.5f, (Screen.height - 370f) * 0.5f, 400f, 370f);
             GUI.DrawTexture(box, _texBgDark);
             GUILayout.BeginArea(new Rect(box.x + 20f, box.y + 18f, box.width - 40f, box.height - 36f));
 
-            GUILayout.Label("PAUSED // 时序暂停", _headerStyle);
+            GUILayout.Label("时序暂停   /   设置", _headerStyle);
+            GUILayout.Space(12f);
+            GUILayout.Label($"音量   {Mathf.RoundToInt(_audio.Volume * 100)}%", _labelStyle);
+            float volume = GUILayout.HorizontalSlider(_audio.Volume, 0f, 1f);
+            if (!Mathf.Approximately(volume, _audio.Volume))
+            {
+                _audio.Volume = volume;
+                _saveData.Volume = volume;
+                _volumeDirty = true;
+            }
+            if (_volumeDirty && Event.current.rawType == EventType.MouseUp) SaveVolume();
+            if (GUILayout.Button(_audio.Muted ? "恢复声音  [M]" : "静音  [M]", _buttonStyle, GUILayout.Height(28f))) ToggleMute();
+            if (GUILayout.Button(_hintsEnabled ? "教学提示   开" : "教学提示   关", _buttonStyle, GUILayout.Height(28f)))
+            {
+                _hintsEnabled = !_hintsEnabled;
+                PlayerPrefs.SetInt(HintKey, _hintsEnabled ? 1 : 0);
+            }
+            if (GUILayout.Button(_cameraRig.ShakeEnabled ? "镜头震动   开" : "镜头震动   关", _buttonStyle, GUILayout.Height(28f)))
+            {
+                _cameraRig.ShakeEnabled = !_cameraRig.ShakeEnabled;
+                PlayerPrefs.SetInt(ShakeKey, _cameraRig.ShakeEnabled ? 1 : 0);
+            }
             GUILayout.Space(14f);
             if (GUILayout.Button("继续游戏  [Esc]", _accentButtonStyle, GUILayout.Height(34f)))
             {
@@ -938,6 +1061,13 @@ namespace ChronoEcho.Presentation
             GUILayout.Label("通关时间:  " + _currentView.ElapsedSec.ToString("F2") + "s  (目标 " + (_currentView.Level != null ? _currentView.Level.ParTimeSec.ToString("F0") : "0") + "s)", _labelStyle);
             GUILayout.Label("死亡次数:  " + _currentView.DeathCount + "   |   弹反次数:  " + _currentView.ParryCount + "   |   残影弹跳:  " + _currentView.EchoBounceCount, _labelStyle);
 
+            GUILayout.Label($"最高连击  ×{_currentView.PeakStyleCombo}    风格分  {_currentView.StylePoints}", _labelStyle);
+            if (_previousBest > 0)
+                GUILayout.Label($"相较此前最佳  {_currentView.ElapsedSec - _previousBest:+0.00;-0.00;0.00} 秒", _labelStyle);
+            if (_levelOrigin == "builtin" && _currentView.Challenge != ChallengeModifier.Standard)
+                GUILayout.Label("挑战成绩不计入标准纪录", _monoStyle);
+            if (_levelOrigin == "builtin" && _selectedStageIndex == BuiltinLevels.BuiltinStages.Count - 1)
+                GUILayout.Label("时序试炼完成 · 返回标题可挑战其他模式", _headerStyle);
             if (_levelOrigin != "builtin")
             {
                 GUILayout.Space(4f);
@@ -1026,6 +1156,7 @@ namespace ChronoEcho.Presentation
 
         private void OnDestroy()
         {
+            SaveVolume();
             DestroySwatch(ref _texBgDark);
             DestroySwatch(ref _texBgPanel);
             DestroySwatch(ref _texBgCard);

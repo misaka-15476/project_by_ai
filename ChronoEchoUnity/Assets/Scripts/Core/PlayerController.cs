@@ -63,6 +63,8 @@ namespace ChronoEcho.Core
         private const int DashCooldownTicksMax = 14;
 
         private const int SlashDurationTicks = 14;
+        // Lance counters require a fresh cut. Ordinary hits keep the full active window.
+        public bool CanCounterLance => SlashTicks > SlashDurationTicks - 7;
         private const int SlashCooldownTicksMax = 24;
         private const float SlashReachW = 48f;
         private const float SlashReachH = 44f;
@@ -595,7 +597,7 @@ namespace ChronoEcho.Core
             UpdateAnimState();
         }
 
-        public bool Damage(int amount, List<GameEvent> events, float? knockX = null)
+        public bool Damage(int amount, List<GameEvent> events, float? knockX = null, DamageSource source = DamageSource.Unknown)
         {
             if (!Alive || InvulnTicks > 0 || amount <= 0)
             {
@@ -605,7 +607,7 @@ namespace ChronoEcho.Core
             Hp = Math.Max(0, Hp - amount);
             if (Hp <= 0)
             {
-                Kill(events);
+                Kill(events, source);
                 return true;
             }
 
@@ -623,6 +625,7 @@ namespace ChronoEcho.Core
             events.Add(new GameEvent
             {
                 Type = GameEventType.PlayerHit,
+                Source = source,
                 X = X + W * 0.5f,
                 Y = Y + H * 0.5f,
                 Intensity = Clamp((float)amount / MaxHp, 0.25f, 1f),
@@ -631,7 +634,7 @@ namespace ChronoEcho.Core
             return false;
         }
 
-        public void Kill(List<GameEvent> events)
+        public void Kill(List<GameEvent> events, DamageSource source = DamageSource.Unknown)
         {
             if (!Alive)
             {
@@ -648,6 +651,7 @@ namespace ChronoEcho.Core
             events.Add(new GameEvent
             {
                 Type = GameEventType.PlayerDie,
+                Source = source,
                 X = X + W * 0.5f,
                 Y = Y + H * 0.5f,
             });

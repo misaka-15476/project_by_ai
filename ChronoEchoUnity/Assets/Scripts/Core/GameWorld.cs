@@ -495,7 +495,7 @@ namespace ChronoEcho.Core
                 if (Physics2D.IsPointOrRectOnSpike(Level, latestPlayerRect) ||
                     latestPlayerRect.Y > fallLimitY)
                 {
-                    Player.Kill(events);
+                    Player.Kill(events, latestPlayerRect.Y > fallLimitY ? DamageSource.Fall : DamageSource.Spike);
                 }
                 else
                 {
@@ -514,7 +514,7 @@ namespace ChronoEcho.Core
                         {
                             float enemyCenterX = eRect.X + eRect.W * 0.5f;
                             float knockX = playerCenterX >= enemyCenterX ? 1f : -1f;
-                            Player.Damage(1, events, knockX);
+                            Player.Damage(1, events, knockX, DamageSource.Enemy);
                             tookContact = true;
                             break;
                         }
@@ -527,7 +527,7 @@ namespace ChronoEcho.Core
                         {
                             float bossCenterX = bRect.X + bRect.W * 0.5f;
                             float knockX = playerCenterX >= bossCenterX ? 1f : -1f;
-                            Player.Damage(1, events, knockX);
+                            Player.Damage(1, events, knockX, DamageSource.Boss);
                         }
                     }
                 }
@@ -1355,7 +1355,7 @@ namespace ChronoEcho.Core
 
                     if (Boss.IsLanceLunging())
                     {
-                        if (Boss.ParryLance(events))
+                        if ((owner == BulletOwner.Echo ? Echo.CanCounterLance : Player.CanCounterLance) && Boss.ParryLance(events))
                         {
                             ParryCount++;
                             HitstopTicks = Math.Max(HitstopTicks, GameConstants.HitstopParryTicks);
@@ -1511,7 +1511,7 @@ namespace ChronoEcho.Core
                     if (Player.Alive &&
                         SegmentIntersectsRect(b.PrevX, b.PrevY, endX, endY, pRect, b.Radius))
                     {
-                        Player.Damage(1, events, b.Vx);
+                        Player.Damage(1, events, b.Vx, DamageSource.Projectile);
                         consumed = true;
                     }
                 }

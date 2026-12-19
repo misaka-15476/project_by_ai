@@ -64,6 +64,7 @@ namespace ChronoEcho.Core
         public int Facing = 1;
         public PlayerAnimState Anim = PlayerAnimState.Idle;
         public bool SlashActive;
+        public bool CanCounterLance { get; private set; }
         public float SlashDirX = 1f;
         public float SlashDirY;
         public int SlashEventId;
@@ -171,7 +172,7 @@ namespace ChronoEcho.Core
             _bufVy[idx] = player.Vy;
             _bufFacing[idx] = (sbyte)(player.Facing < 0 ? -1 : 1);
             _bufAnim[idx] = EncodeAnim(player.Anim);
-            _bufSlashActive[idx] = (byte)(player.SlashTicks > 0 ? 1 : 0);
+            _bufSlashActive[idx] = (byte)(player.CanCounterLance ? 2 : player.SlashTicks > 0 ? 1 : 0);
             _bufSlashDirX[idx] = player.SlashDirX;
             _bufSlashDirY[idx] = player.SlashDirY;
             _bufSlashEventId[idx] = player.SlashEventId;
@@ -419,6 +420,8 @@ namespace ChronoEcho.Core
                 SlashDirX = SlashDirX,
                 SlashDirY = SlashDirY,
                 Progress = progress,
+                PlaybackRemainingTicks = State == EchoState.Active ? Math.Max(0, RecordCount - PlayIndex) : 0,
+                HoldRemainingTicks = State == EchoState.Active ? Math.Max(0, EchoHoldTicks - _holdTicks) : 0,
                 RecordingPath = recordingPath,
             };
         }
@@ -470,6 +473,7 @@ namespace ChronoEcho.Core
             Facing = _bufFacing[idx] < 0 ? -1 : 1;
             Anim = DecodeAnim(_bufAnim[idx]);
             SlashActive = _bufSlashActive[idx] != 0;
+            CanCounterLance = _bufSlashActive[idx] == 2;
             SlashDirX = _bufSlashDirX[idx];
             SlashDirY = _bufSlashDirY[idx];
             SlashEventId = _bufSlashEventId[idx];
