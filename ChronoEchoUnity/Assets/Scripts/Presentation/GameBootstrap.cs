@@ -15,7 +15,7 @@ namespace ChronoEcho.Presentation
     /// isolates official built-in stage scores (P0-01), flushes inputs on focus loss,
     /// and renders the Cyber-Industrial OnGUI HUD & F2 Tech X-Ray Telemetry panel.
     /// </summary>
-    public sealed class GameBootstrap : MonoBehaviour
+    public sealed partial class GameBootstrap : MonoBehaviour
     {
         [SerializeField] private WorldPresenter _presenter;
         [SerializeField] private CameraRig2D _cameraRig;
@@ -101,6 +101,7 @@ namespace ChronoEcho.Presentation
             EnsureComponents();
 
             _storage = new UnityPlayerPrefsStorage();
+            InitCampaign();
             _saveData = SaveStore.LoadSaveData(_storage);
 
             _audio.EnsureInitialized();
@@ -207,7 +208,8 @@ namespace ChronoEcho.Presentation
 
         private void StartLevelInternal(LevelData level)
         {
-            if (_levelOrigin != "chapter") _chapter = null;
+            CloseStoryUI();
+            if (_levelOrigin != "chapter") { _chapter = null; _save=null; }
             _passage = null;
             _talk = null;
             _arrival = Time.unscaledTime;
@@ -227,10 +229,14 @@ namespace ChronoEcho.Presentation
             _presenter.ResetVisuals();
             _presenter.Present(_currentView, 0f, 0f, Array.Empty<GameEvent>(), _cameraRig);
             _cameraRig.SnapTo(_currentView);
+            RefreshTerminal();
+            if (FireStory(StorySignal.Enter)) SaveChapter();
+            BeginRoomScene();
         }
 
         public void RestartStage()
         {
+            CloseStoryUI();
             if (_engine == null) return;
             FlushInputs();
             _binding = -1;
@@ -239,6 +245,7 @@ namespace ChronoEcho.Presentation
             _previousBest = 0;
             _audio.StopVoices();
             _lastClearWasNewBest = false;
+            _loggedMemory = false;
             _engine.Restart();
             _currentView = _engine.GetWorldView();
             _presenter.ResetVisuals();
@@ -248,7 +255,11 @@ namespace ChronoEcho.Presentation
 
         public void ReturnToTitle()
         {
+            CloseStoryUI();
+            _save=null;
+            RefreshSlots();
             _chapter = null;
+            RefreshTerminal();
             _talk = null;
             _passage = null;
             if (_engine == null) return;
@@ -273,6 +284,7 @@ namespace ChronoEcho.Presentation
         {
             if (!hasFocus)
             {
+                CloseStoryUI();
                 FlushInputs();
                 if (_engine != null)
                 {
@@ -286,6 +298,7 @@ namespace ChronoEcho.Presentation
         {
             if (pauseStatus)
             {
+                CloseStoryUI();
                 FlushInputs();
                 if (_engine != null)
                 {
@@ -318,9 +331,11 @@ namespace ChronoEcho.Presentation
                     StartLevelInternal(_passage);
                 return;
             }
+            if (_scene.Playing) { UpdateRoomScene(); return; }
+            if (_talk==null && UpdateBook()) return;
             if (UpdateConversation()) return;
             PollHotkeys();
-            if (_passage != null) return;
+            if (_passage != null || _slotsOpen || _scene.Playing) return;
             if (_currentView.Mode != GameMode.Paused) SaveVolume();
             PollGameplayInputs();
 
@@ -345,15 +360,24 @@ namespace ChronoEcho.Presentation
                 {
                     _audio.PlayEvent(tickRes.Events[i]);
                     ShowFeedback(tickRes.Events[i]);
+                    var kind=tickRes.Events[i].Type;
+                    if ((kind==GameEventType.Checkpoint && FireStory(StorySignal.Checkpoint)) ||
+                        (kind==GameEventType.BossDie && FireStory(StorySignal.BossDown))) SaveChapter();
                 }
             }
 
-            if (_currentView.MemoryTaken && !_loggedMemory)
+            if (_currentView.MemoryTaken && !_loggedMemory && _levelOrigin!="custom" && _levelOrigin!="editor")
             {
                 int memory = Array.IndexOf(ChapterRun.Routes,_currentView.Level.Id);
                 if (memory >= 0)
                 {
                     _loggedMemory = true;
+                    if (_chapter!=null && !_chapter.Trial)
+                    {
+                        _chapter.Memories |= 1<<memory;
+                        FireStory(StorySignal.Pickup);
+                        SaveChapter();
+                    }
                     PlayerPrefs.SetInt(MemoryKey, PlayerPrefs.GetInt(MemoryKey,0) | (1<<memory));
                     PlayerPrefs.Save();
                     _notice = "记忆入藏 · " + (memory==Records.Length-1 && !ChapterRun.ArchiveComplete(PlayerPrefs.GetInt(MemoryKey,0))
@@ -372,13 +396,14 @@ namespace ChronoEcho.Presentation
                     if (_currentView.ElapsedSec < previous) PlayerPrefs.SetFloat(key,_currentView.ElapsedSec);
                     PlayerPrefs.Save();
                 }
+                FireStory(StorySignal.Exit);
                 if (_chapter != null && _chapter.Advance(_currentView,_enterTrial))
                 {
                     SaveChapter();
                     BeginPassage();
                     return;
                 }
-                if (_chapter != null) { PlayerPrefs.DeleteKey(ChapterKey); PlayerPrefs.Save(); }
+                if (_chapter != null) { _save.Current.Finished=true; SaveChapter(); }
                 HandleStageCleared(_currentView);
             }
 
@@ -843,11 +868,6 @@ namespace ChronoEcho.Presentation
             GUILayout.EndHorizontal();
         }
 
-#if CE_V052_TEST
-        private const string ChapterKey = "CE.v052.test.chapter";
-#else
-        private const string ChapterKey = "CE.v04.chapter";
-#endif
         private float _arrival;
         private float _passageEnd;
         private LevelData _passage;
@@ -901,80 +921,88 @@ namespace ChronoEcho.Presentation
         private Contact _talk;
         private int _pageInTalk;
         private bool TalkPressed() => KeyDown(Key.Enter) || Gamepad.current?.leftStickButton.wasPressedThisFrame == true;
+        private Contact ContactFor(string room)
+        {
+            foreach (var entry in _contacts)
+                if (entry != null && entry.Room==room) return entry;
+            return null;
+        }
+
+        private void RefreshTerminal()
+        {
+            bool active=_chapter!=null && !_chapter.Trial && _chapter.Extension>0;
+            bool link=active && _chapter.Extension==2;
+            bool enabled=active && (link || ContactFor(_currentView.Level.Id)!=null);
+            string id=active ? ChapterRun.Routes[2*_chapter.Index] : "";
+            _presenter.SetTerminal(_currentView,enabled,enabled && Story.Read((link?"facility.":"met.")+id)>0);
+        }
+
         private Contact NearbyContact()
         {
             if (_chapter == null || _chapter.Trial || _chapter.Extension == 0 || !_currentView.Player.Alive) return null;
             var p = _currentView.Player;
             if (Mathf.Abs(p.X+p.W/2-_currentView.SpawnWorld.X) > 3*GameConstants.TileSize ||
                 Mathf.Abs(p.Y+p.H/2-_currentView.SpawnWorld.Y) > 2*GameConstants.TileSize) return null;
-            foreach (var entry in _contacts)
-                if (entry != null && entry.Room == _currentView.Level.Id) return entry;
-            return null;
+            return ContactFor(_currentView.Level.Id);
         }
 
+        private int _choice;
         private bool UpdateConversation()
         {
-            if (_currentView.Mode != GameMode.Playing || _currentView.Cleared) { _talk=null; return false; }
+            if (_currentView.Mode != GameMode.Playing || _currentView.Cleared) { if (_talk!=null) CloseStoryUI(); return false; }
             if (_talk == null)
             {
                 if (!TalkPressed() || (_talk = NearbyContact()) == null) return false;
                 FlushInputs();
-                _pageInTalk = 0;
-                if (_chapter.Speak(_talk.Room,false)) SaveChapter();
+                _pageInTalk = _choice = 0;
+                if (FireStory(StorySignal.Talk)) { SaveChapter(); RefreshTerminal(); }
+                _audio.SetStoryMix(.5f);
+                return true;
             }
-            else if (WasPausePressed() || Gamepad.current?.buttonEast.wasPressedThisFrame == true) _talk=null;
-            else if (TalkPressed() || Gamepad.current?.buttonSouth.wasPressedThisFrame == true)
+            bool offered=RadioJobs.Phase(Story,_chapter.Index)==QuestPhase.Offered;
+            if (CancelUI()) _talk=null;
+            else if (_pageInTalk==0)
             {
-                if (++_pageInTalk >= 2)
+                if (TalkPressed() || ConfirmUI()) _pageInTalk=1;
+            }
+            else
+            {
+                if (PageStep()!=0) _choice=1-_choice;
+                if (TalkPressed() || ConfirmUI())
                 {
-                    if (_chapter.Speak(_talk.Room,true)) SaveChapter();
+                    if (offered)
+                    {
+                        FireStory(_choice==0 ? StorySignal.Accept : StorySignal.Later);
+                        if ((_chapter.Memories & (1<<(_chapter.Index*2)))!=0) FireStory(StorySignal.Pickup);
+                        SaveChapter();
+                    }
                     _talk=null;
                 }
             }
+            if (_talk==null) { FlushInputs(); _audio.SetStoryMix(1); }
             return true;
         }
 
         private void DrawConversation()
         {
-            float x=Screen.width*.5f, y=Screen.height-142;
-            GUI.DrawTexture(new Rect(x-266,y,532,116),_texBgPanel);
-            GUI.DrawTexture(new Rect(x-266,y,4,116),_texCyan);
-            GUI.Label(new Rect(x-244,y+14,476,24),"通讯  /  "+_talk.Speaker,_headerStyle);
-            GUI.Label(new Rect(x-244,y+45,476,32),_pageInTalk==0?_talk.Line:"可选委托    "+_talk.Task,_labelStyle);
-            GUI.Label(new Rect(x-244,y+82,476,24),(_pageInTalk==0?"Enter / A  继续":"Enter / A  接受")+"      Esc / B  关闭",_subtitleStyle);
-        }
-
-        private void SaveChapter()
-        {
-            PlayerPrefs.SetString(ChapterKey, JsonUtility.ToJson(_chapter));
-            PlayerPrefs.Save();
-        }
-
-        private void ContinueChapter()
-        {
-            if (!PlayerPrefs.HasKey(ChapterKey)) return;
-            ChapterRun saved;
-            try { saved = JsonUtility.FromJson<ChapterRun>(PlayerPrefs.GetString(ChapterKey)); }
-            catch (ArgumentException) { saved = null; }
-            if (saved == null || !saved.Valid) { PlayerPrefs.DeleteKey(ChapterKey); return; }
-            _chapter = saved;
-            _selectedChallenge = saved.Challenge;
-            _levelOrigin = "chapter";
-            StartLevelInternal(saved.BuildRoom());
+            float x=Screen.width*.5f, y=Screen.height-154;
+            GUI.DrawTexture(new Rect(x-266,y,532,132),_texBgPanel);
+            GUI.DrawTexture(new Rect(x-266,y,4,132),_texCyan);
+            GUI.Label(new Rect(x-244,y+12,476,24),"通讯  /  "+_talk.Speaker,_headerStyle);
+            var phase=RadioJobs.Phase(Story,_chapter.Index);
+            bool choose=_pageInTalk>0 && phase==QuestPhase.Offered;
+            string line=_pageInTalk==0 ? _talk.Line : phase==QuestPhase.Deferred ?
+                "下一房间找到替代记录后，通过出口即可补交。" : Status[(int)phase]+"    "+_talk.Task;
+            GUI.Label(new Rect(x-244,y+41,476,28),line,_labelStyle);
+            if (choose)
+                GUI.Label(new Rect(x-252,y+69,504,24),_choice==0?"◆  本房接取          ◇  下一房补交":"◇  本房接取          ◆  下一房补交",_headerStyle);
+            GUI.Label(new Rect(x-244,y+97,476,24),(choose?"← → 选择    Enter / A 确认":"Enter / A 继续")+"    Esc / B 关闭",_subtitleStyle);
         }
 
         private void PracticeBoss()
         {
             _levelOrigin = "practice";
             StartLevelInternal(new ChapterRun { Index=4 }.BuildRoom());
-        }
-
-        private void StartChapter()
-        {
-            _levelOrigin = "chapter";
-            _chapter = new ChapterRun { Challenge = _selectedChallenge };
-            SaveChapter();
-            StartLevelInternal(_chapter.BuildRoom());
         }
 
         private void StartTraining()
@@ -1085,7 +1113,11 @@ namespace ChronoEcho.Presentation
             if (_currentView == null) return;
             EnsureGuiStyles();
 
+            if (_slotsOpen || _journal) { DrawBook(); return; }
+            if (_scene.Playing) { DrawRoomScene(); return; }
             if (_passage != null) { DrawPassage(); return; }
+            if (_saveFailed && _chapter!=null)
+                GUI.Label(new Rect(20,Screen.height-44,520,30),"自动保存失败 · 请检查存储空间并从日志重试",_headerStyle);
             if (_talk != null) { DrawConversation(); return; }
             GameMode mode = _currentView.Mode;
 
@@ -1144,6 +1176,7 @@ namespace ChronoEcho.Presentation
             GUILayout.BeginHorizontal();
             GUILayout.Label("CHRONO-ECHO // 时序回响", _titleStyle);
             GUILayout.FlexibleSpace();
+            if (GUILayout.Button($"存档 0{_slot+1}  [Tab]",_buttonStyle,GUILayout.Width(176),GUILayout.Height(38))) OpenSlots();
             if (GUILayout.Button("钟城档案与试炼 [H]",_buttonStyle,GUILayout.Width(220),GUILayout.Height(38))) _archiveOpen=true;
             GUILayout.EndHorizontal();
             GUILayout.Label("第一章 · 逆钟之城   /   五区十九室 + 五项试炼     1–5 单区选择    B 首领练习    N 继续章节", _subtitleStyle);
@@ -1206,11 +1239,11 @@ namespace ChronoEcho.Presentation
 
             GUILayout.BeginHorizontal();
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("第一章  [Enter / Space]", _accentButtonStyle, GUILayout.Width(210f), GUILayout.Height(40f)))
+            if (GUILayout.Button("新周目  [Enter / Space]", _accentButtonStyle, GUILayout.Width(210f), GUILayout.Height(40f)))
             {
                 StartChapter();
             }
-            if (PlayerPrefs.HasKey(ChapterKey) && GUILayout.Button("继续 [N]", _buttonStyle, GUILayout.Width(100), GUILayout.Height(40))) ContinueChapter();
+            if ((_status[_slot]==SlotStatus.Ready || _status[_slot]==SlotStatus.Backup) && GUILayout.Button("继续 [N]", _buttonStyle, GUILayout.Width(100), GUILayout.Height(40))) ContinueChapter();
             if (GUILayout.Button("单区练习 [P]", _buttonStyle, GUILayout.Width(134), GUILayout.Height(40))) StartSelectedBuiltinStage();
             GUILayout.Space(12f);
             if (GUILayout.Button(_showXRay ? "关闭透视 [F2]" : "技术透视 [F2]", _buttonStyle, GUILayout.Width(130f), GUILayout.Height(40f)))
@@ -1369,7 +1402,8 @@ namespace ChronoEcho.Presentation
                 (_currentView.Partner != null ? "  双影 · V 清除" : ""), _labelStyle);
             if (_chapter != null)
             {
-                int found = _chapter.Found + (_chapter.Extension > 0 && _currentView.MemoryTaken ? 1 : 0);
+                GUI.Label(new Rect(width-235,112,230,26),"Tab / View   行程日志   ·   0"+(_slot+1),_labelStyle);
+                int found = _chapter.Found;
                 GUI.DrawTexture(new Rect(364, 48, 22, 22), Art02.Tex("Sanctum_Relics_1_0"), ScaleMode.ScaleToFit);
                 GUI.Label(new Rect(390, 46, 120, 28), $"记忆 {found}/10", _labelStyle);
             }
@@ -1405,12 +1439,13 @@ namespace ChronoEcho.Presentation
             bool retry = GUI.Button(new Rect(width - 88, 9, 74, 30), "重开 R", _buttonStyle);
             if (_chapter != null && !_chapter.Trial && _chapter.Extension > 0)
             {
-                int bit = 1 << (_chapter.Index*2+_chapter.Extension-1);
+                var phase=RadioJobs.Phase(Story,_chapter.Index);
                 var contact = NearbyContact();
-                if (contact != null && (_chapter.Requests & bit)==0)
+                if (contact != null && (phase==QuestPhase.Hidden || phase==QuestPhase.Offered))
                     GUI.Label(new Rect(20,157,400,26),"Enter / L3  接听通讯  ·  "+contact.Speaker,_headerStyle);
-                else if ((_chapter.Requests & bit)!=0)
-                    GUI.Label(new Rect(20,157,400,26),_currentView.MemoryTaken?"委托完成  ·  记忆已入藏":"可选委托  ·  找回本区记忆",_headerStyle);
+                else if (phase==QuestPhase.Active || phase==QuestPhase.Carrying || phase==QuestPhase.Deferred)
+                    GUI.Label(new Rect(20,157,400,26),phase==QuestPhase.Carrying?"记录已取得 · 通过出口交付":
+                        phase==QuestPhase.Active?"可选委托 · 找回本房记忆":"补交 · 在"+ChapterRun.RoomNames[_chapter.Index*2+1]+"找回记录",_headerStyle);
                 if (_chapter.Extension==2 && !_enterTrial && _chapter.Index<4 && Mathf.Abs(p.X-_currentView.GoalWorld.X)<7*GameConstants.TileSize)
                     GUI.Label(new Rect(0,Screen.height-86,Screen.width,30),PassageRoutes[_chapter.Index]+"  →  "+DistrictNames[_chapter.Index+1],_subtitleStyle);
             }
@@ -1418,6 +1453,9 @@ namespace ChronoEcho.Presentation
             if (_hintsEnabled && _currentView.Tick >= _noticeUntil && _currentView.DeathCount >= 2 && p.Alive &&
                 _currentView.Level.Id == "stage-5" && p.X < 12 * GameConstants.TileSize)
                 tip = $"站定按 {_keys[3]}，稍等再按 {_keys[3]}，按 {_keys[0]} 落到残影头上";
+            if (_chapter!=null && _chapter.Extension==2 && !_chapter.Trial && _currentView.Tick<200 &&
+                _currentView.Tick>=_noticeUntil && Story.Read("facility."+ChapterRun.Routes[_chapter.Index*2])>0)
+                tip="通讯线路已恢复";
             if (p.JamTicks > 0) tip = $"时序干扰  {p.JamTicks/120f:F1}s";
             if (p.ChargeTicks >= 18)
             {
@@ -1609,11 +1647,12 @@ namespace ChronoEcho.Presentation
                 GUILayout.Label($"五区总用时  {_chapter.Seconds + _currentView.ElapsedSec:F2} 秒", _subtitleStyle);
                 GUILayout.Label($"死亡  {_chapter.Deaths + _currentView.DeathCount}    弹反  {_chapter.Parries + _currentView.ParryCount}", _labelStyle);
                 GUILayout.Label($"残影弹跳  {_chapter.Bounces + _currentView.EchoBounceCount}    风格分  {_chapter.Style + _currentView.StylePoints}", _labelStyle);
-                if (_chapter.Requests != 0)
-                    GUILayout.Label($"通讯委托  {Convert.ToString(_chapter.Resolved,2).Replace("0","").Length} / {Convert.ToString(_chapter.Requests,2).Replace("0","").Length}", _labelStyle);
+                int completed=0;
+                for(int i=0;i<5;i++) if (RadioJobs.Phase(Story,i)==QuestPhase.Complete) completed++;
+                GUILayout.Label($"通讯委托  {completed} / 5",_labelStyle);
                 GUILayout.Label($"记忆齿轮  {_chapter.Found} / 10    试炼印记  {Convert.ToString(_chapter.Seals,2).Replace("0","").Length} / 5", _labelStyle);
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button("重新挑战整章", _accentButtonStyle, GUILayout.Height(34))) StartChapter();
+                if (GUILayout.Button("存档与区域回溯", _accentButtonStyle, GUILayout.Height(34))) { ReturnToTitle(); OpenSlots(); }
                 if (GUILayout.Button("返回标题", _buttonStyle, GUILayout.Height(34))) ReturnToTitle();
                 GUILayout.EndArea();
                 return;

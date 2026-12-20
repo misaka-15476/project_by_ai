@@ -124,6 +124,14 @@ namespace ChronoEcho.Presentation
         private float _combatUntil;
         public float MusicLevel { get; set; } = 0.46f;
 
+        private float _storyMix=1f;
+        public void SetStoryMix(float amount)
+        {
+            _storyMix=Mathf.Clamp01(amount);
+            if (_music!=null) _music.volume=_muted ? 0 : _volume * MusicLevel * _fade * _storyMix;
+            if (_storyMix<1f && _charging!=null && _charging.isPlaying) _charging.Stop();
+        }
+
         public void UpdateMusic(WorldView view)
         {
             bool charging = !_muted && view.Mode == GameMode.Playing && view.Player.ChargeTicks >= 18;
@@ -150,7 +158,7 @@ namespace ChronoEcho.Presentation
                 : _combatUntil > view.ElapsedSec ? "Temporal_Rush" : "Broken_Clockwork";
             if (_music.clip != null && !_music.isPlaying) _music.UnPause();
             _fade = Mathf.MoveTowards(_fade, name == _trackName ? 1f : 0f, Time.unscaledDeltaTime * 4f);
-            _music.volume = _muted ? 0f : _volume * MusicLevel * _fade;
+            _music.volume = _muted ? 0f : _volume * MusicLevel * _fade * _storyMix;
             if (_fade > 0 || name == _trackName) return;
             _trackName = name;
             if (!_tracks.TryGetValue(name, out var clip))
@@ -224,7 +232,7 @@ namespace ChronoEcho.Presentation
         private void ApplyMixerState()
         {
             float v = _muted ? 0f : _volume;
-            if (_music != null) _music.volume = v * MusicLevel * _fade;
+            if (_music != null) _music.volume = v * MusicLevel * _fade * _storyMix;
             for (int i = 0; i < _voices.Count; i++)
             {
                 if (_voices[i] != null)

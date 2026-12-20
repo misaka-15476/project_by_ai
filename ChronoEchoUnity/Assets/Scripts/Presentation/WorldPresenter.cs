@@ -547,6 +547,28 @@ namespace ChronoEcho.Presentation
             return center + Vector3.up * (offset - height / (2f*GameConstants.TileSize));
         }
 
+        private SpriteRenderer _terminal;
+        public void SetTerminal(WorldView view,bool visible,bool linked)
+        {
+            if (!visible)
+            {
+                if (_terminal!=null) _terminal.gameObject.SetActive(false);
+                return;
+            }
+            if (_terminal==null) _terminal=CreateSpriteObject("Radio",_actorsRoot,"VFX",8,_art.WhitePixel);
+            _terminal.gameObject.SetActive(true);
+            _terminal.sprite=Art02.Get(linked?"Chrono_Status_0_5":"Chrono_Status_0_2");
+            _terminal.color=linked?ProceduralPixelArtFactory.HeroCyan:ProceduralPixelArtFactory.AmberWarn;
+            _terminal.transform.position=WorldToUnity(view.SpawnWorld.X+34,view.SpawnWorld.Y-42,
+                view.Level.Height*GameConstants.TileSize);
+            Fit(_terminal,.72f,.72f);
+        }
+
+        public void SetStoryPose(SpriteAnimationLibrary.Motion motion)
+        {
+            _playerRenderer.sprite=Animations.Hero(motion,false);
+        }
+
         private void RenderPlayer(PlayerView p, float alpha, float dt, float levelHeightPx)
         {
             if (p == null)
