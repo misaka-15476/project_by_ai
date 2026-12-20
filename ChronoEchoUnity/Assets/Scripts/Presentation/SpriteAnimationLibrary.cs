@@ -116,6 +116,30 @@ namespace ChronoEcho.Presentation
         public Sprite Hud(int column) => Prop(5, column, _art.WhitePixel);
         public Sprite Fx(int row, int column, Sprite fallback) => Choose(_fx[row * 8 + column], fallback);
 
+        // V05 atlas cells carry different margins from the original grid cut.
+        private static readonly int[] TileLeft = { 21,17,13,9,4,0 };
+        private static readonly int[] SpikeTop = { 51,58,53,53,50,55 };
+        private readonly System.Collections.Generic.Dictionary<int,Sprite> _trimmed = new System.Collections.Generic.Dictionary<int,Sprite>();
+
+        public void ReleaseTiles()
+        {
+            foreach (Sprite tile in _trimmed.Values) Object.Destroy(tile);
+            _trimmed.Clear();
+        }
+
+        private Sprite TrimCell(Sprite source, int row, int column, bool left, bool right)
+        {
+            if (source.texture.width != 208 || source.texture.height != 208) return source;
+            int key = (row * 6 + column) * 4 + (left ? 1 : 0) + (right ? 2 : 0);
+            if (_trimmed.TryGetValue(key, out Sprite cached)) return cached;
+            int insetL = row == 2 ? 19 : row == 3 ? 0 : left ? 9 : 2;
+            int insetR = row == 2 ? 19 : row == 3 ? 0 : right ? 9 : 2;
+            int top = row == 0 ? 23 : row == 1 ? 20 : row == 2 ? 27 : SpikeTop[column];
+            int bottom = row == 0 ? 205 : row == 1 ? 201 : row == 2 ? (column < 2 ? 153 : 103) : 187;
+            var rect = new Rect(TileLeft[column]+insetL, 208-bottom, 187-insetL-insetR, bottom-top);
+            return _trimmed[key] = Sprite.Create(source.texture, rect, Vector2.one * .5f, rect.width, 0, SpriteMeshType.FullRect);
+        }
+
         public Sprite Tile(LevelData level, int x, int y, TileType type)
         {
             bool Solid(int tx, int ty)
@@ -125,11 +149,24 @@ namespace ChronoEcho.Presentation
                 return i < level.Grid.Length && level.Grid[i] == (int)TileType.Solid;
             }
 
+            bool up = Solid(x, y - 1), down = Solid(x, y + 1);
+            bool left = Solid(x - 1, y), right = Solid(x + 1, y);
+
+            {
+                int zoneCol = level.Chapter ? Mathf.Clamp(ChapterRun.Zone(level.Id), 0, 4) : 5;
+                int row = type == TileType.Spike ? 3 : type == TileType.OneWay ? 2 : !up ? 0 : 1;
+                Sprite zoneTile = Art02.Get($"Zone_Tiles_{row}_{zoneCol}");
+                if (zoneTile != null)
+                {
+                    Sprite fallback = type == TileType.OneWay ? _art.TileOneWay
+                        : type == TileType.Spike ? _art.TileSpike : _art.TileSolid;
+                    return Choose(TrimCell(zoneTile, row, zoneCol, left, right), fallback);
+                }
+            }
+
             int hash = unchecked(x * 73856093 ^ y * 19349663);
             hash ^= hash >> 13;
             if (type == TileType.OneWay) return Choose(_tiles[32 + (hash & 3)], _art.TileOneWay);
-            bool up = Solid(x, y - 1), down = Solid(x, y + 1);
-            bool left = Solid(x - 1, y), right = Solid(x + 1, y);
             if (type == TileType.Spike)
                 return Choose(_tiles[40 + (down ? 0 : up ? 1 : right ? 2 : left ? 3 : 0)], _art.TileSpike);
 

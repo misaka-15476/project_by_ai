@@ -101,7 +101,7 @@ namespace ChronoEcho.Editor
         [MenuItem("CHRONO-ECHO/4. Build Windows Standalone (.exe)", false, 40)]
         public static void BuildWindowsStandalone()
         {
-            BuildPlayableMainScene();
+            if (System.Environment.GetEnvironmentVariable("CHRONO_USE_CURRENT_SCENE")!="1") BuildPlayableMainScene();
 
             string exePath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", System.Environment.GetEnvironmentVariable("CHRONO_BUILD_PATH") ?? DefaultWindowsBuildExe));
             string outDir = Path.GetDirectoryName(exePath);

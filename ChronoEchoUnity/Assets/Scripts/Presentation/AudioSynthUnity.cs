@@ -124,6 +124,15 @@ namespace ChronoEcho.Presentation
         private float _combatUntil;
         public float MusicLevel { get; set; } = 0.46f;
 
+        private float _storyMix=1f;
+        public void SetStoryMix(float amount)
+        {
+            _storyMix=Mathf.Clamp01(amount);
+            if (_music!=null) _music.volume=_muted ? 0 : _volume * MusicLevel * _fade * _storyMix;
+            if (_storyMix<1f && _charging!=null && _charging.isPlaying) _charging.Stop();
+        }
+
+        public bool Twist;
         public void UpdateMusic(WorldView view)
         {
             bool charging = !_muted && view.Mode == GameMode.Playing && view.Player.ChargeTicks >= 18;
@@ -141,14 +150,20 @@ namespace ChronoEcho.Presentation
                 if (enemy.Alive && Mathf.Abs(enemy.X - view.Player.X) < 230 &&
                     Mathf.Abs(enemy.Y - view.Player.Y) < 120) _combatUntil = view.ElapsedSec + 4;
             }
+            int zone = ChapterRun.Zone(view.Level.Id);
+            string zoneTrack = ChapterRun.Areas[Mathf.Clamp(zone, 0, ChapterRun.Areas.Length - 1)] + "_Theme";
             string name = view.Mode == GameMode.Title ? "Echoes_of_Tomorrow"
+                : Twist ? "Protocol_Collapse"
                 : view.Level.Id == "dojo" ? "Clockwork_Dojo"
+                : view.Level.Id == "prologue-home" ? "Prologue_Kettle99"
+                : view.Level.Id == "knight" && view.Enemies.Count > 0
+                    ? (view.Enemies[0].Alive ? "Furnace_Pursuit" : "Knight_TwelveLamps")
                 : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Archon_Overdrive" : "ARCHON_0")
-                : view.Level.Chapter ? (view.Level.Id == "stage-1" || view.Level.Id == "stage-2" || view.Level.Id == "sync" ? "City_In_Reverse" : "Furnace_Pursuit")
+                : view.Level.Chapter ? zoneTrack
                 : _combatUntil > view.ElapsedSec ? "Temporal_Rush" : "Broken_Clockwork";
             if (_music.clip != null && !_music.isPlaying) _music.UnPause();
             _fade = Mathf.MoveTowards(_fade, name == _trackName ? 1f : 0f, Time.unscaledDeltaTime * 4f);
-            _music.volume = _muted ? 0f : _volume * MusicLevel * _fade;
+            _music.volume = _muted ? 0f : _volume * MusicLevel * _fade * _storyMix;
             if (_fade > 0 || name == _trackName) return;
             _trackName = name;
             if (!_tracks.TryGetValue(name, out var clip))
@@ -222,7 +237,7 @@ namespace ChronoEcho.Presentation
         private void ApplyMixerState()
         {
             float v = _muted ? 0f : _volume;
-            if (_music != null) _music.volume = v * MusicLevel * _fade;
+            if (_music != null) _music.volume = v * MusicLevel * _fade * _storyMix;
             for (int i = 0; i < _voices.Count; i++)
             {
                 if (_voices[i] != null)

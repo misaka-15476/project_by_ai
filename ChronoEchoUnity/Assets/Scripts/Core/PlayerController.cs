@@ -118,7 +118,15 @@ namespace ChronoEcho.Core
         private float _queuedX, _queuedY;
         private bool _bounced;
         private const int ChainWindow = 60;
-        private const int InputBuffer = 2;
+        private const int InputBuffer = 6; // 50 ms at 120 Hz, shared by chain and dash.
+        private int _dashBuffer;
+        private float _bufferedDashX, _bufferedDashY;
+
+        private void ClearDashBuffer()
+        {
+            _dashBuffer = 0;
+            _bufferedDashX = _bufferedDashY = 0;
+        }
 
         private void ClearChain()
         {
@@ -181,6 +189,7 @@ namespace ChronoEcho.Core
             Strike = StrikeKind.None;
             _bounced = false;
             ClearChain();
+            ClearDashBuffer();
             InvulnTicks = 0;
             Alive = true;
             CoyoteTicks = 0;
@@ -284,6 +293,31 @@ namespace ChronoEcho.Core
                 }
             }
 
+            // Remember the press vector without changing locomotion or a simultaneous slash.
+            float dashX = directionOverrides?.DashMoveX ?? moveX;
+            float dashY = directionOverrides?.DashMoveY ?? moveY;
+            if (input.DashPressed)
+            {
+                ClearDashBuffer();
+                if (!Dashing && (!DashReady || DashCooldownTicks > 0))
+                {
+                    _dashBuffer = InputBuffer;
+                    _bufferedDashX = Math.Abs(dashX) <= .2f && Math.Abs(dashY) <= .2f ? Facing : dashX;
+                    _bufferedDashY = dashY;
+                }
+            }
+            else if (_dashBuffer > 0)
+            {
+                if (!Dashing && DashReady && DashCooldownTicks == 0)
+                {
+                    input.DashPressed = true;
+                    dashX = _bufferedDashX;
+                    dashY = _bufferedDashY;
+                    ClearDashBuffer();
+                }
+                else if (--_dashBuffer == 0) ClearDashBuffer();
+            }
+
             if (CounterTicks > 0) CounterTicks--;
             if (JamTicks > 0) JamTicks--;
             bool heavy = _windup > 0 && --_windup == 0;
@@ -385,13 +419,6 @@ namespace ChronoEcho.Core
             // 8-direction dash trigger.
             if (input.DashPressed && DashReady && DashCooldownTicks == 0 && !Dashing)
             {
-                float dashX = directionOverrides.HasValue && directionOverrides.Value.DashMoveX.HasValue
-                    ? Clamp(directionOverrides.Value.DashMoveX.Value, -1f, 1f)
-                    : moveX;
-                float dashY = directionOverrides.HasValue && directionOverrides.Value.DashMoveY.HasValue
-                    ? Clamp(directionOverrides.Value.DashMoveY.Value, -1f, 1f)
-                    : moveY;
-
                 float dx = dashX > 0.2f ? 1f : (dashX < -0.2f ? -1f : 0f);
                 float dy = dashY > 0.2f ? 1f : (dashY < -0.2f ? -1f : 0f);
                 if (dx == 0f && dy == 0f)
@@ -471,7 +498,10 @@ namespace ChronoEcho.Core
                     Grounded = false;
                     CoyoteTicks = 0;
                     JumpBufferTicks = 0;
-                    Y += 2f;
+                    // Leave the one-way snap band even under slow motion, without tunnelling into a solid.
+                    float clearance = Physics2D.OneWaySnapTolerancePx + 1f;
+                    if (!Physics2D.OverlapsAnySolid(level, closedGates, X, Y + clearance, W, H))
+                        Y += clearance;
                     droppedThrough = true;
                 }
 
@@ -554,7 +584,8 @@ namespace ChronoEcho.Core
 
             bool wasGrounded = Grounded;
             float preImpactVy = Vy;
-            bool dropOneWay = _dropThroughTicks > 0 || (!Grounded && moveY > 0.65f);
+            // Aiming a plunge must not discard the platform under the player.
+            bool dropOneWay = _dropThroughTicks > 0 || (Dashing && DashDirY > .65f);
 
             MoveResult result = Physics2D.MoveAndCollide(
                 level,
@@ -687,6 +718,7 @@ namespace ChronoEcho.Core
             }
 
             ClearChain();
+            ClearDashBuffer();
             ChargeTicks = CounterTicks = _windup = 0;
             Hp = Math.Max(0, Hp - amount);
             if (Hp <= 0)
@@ -725,6 +757,7 @@ namespace ChronoEcho.Core
                 return;
             }
             ClearChain();
+            ClearDashBuffer();
             Alive = false;
             Hp = 0;
             Vx = 0f;
@@ -767,6 +800,7 @@ namespace ChronoEcho.Core
                 .Int(NextSlashId)
                 .Int((int)Strike)
                 .Int(_chainTicks).Int(_windup).Int(ChargeTicks).Int(CounterTicks).Int(JamTicks)
+                .Int(_dashBuffer).Float(_bufferedDashX).Float(_bufferedDashY)
                 .Int(_queuedTicks)
                 .Float(_queuedX)
                 .Float(_queuedY)
@@ -798,7 +832,7 @@ namespace ChronoEcho.Core
                 MaxHp = MaxHp,
                 Grounded = Grounded,
                 OnWall = OnWall,
-                DashReady = DashReady,
+                DashReady = Alive && DashReady && !Dashing && DashCooldownTicks == 0,
                 Dashing = Dashing,
                 DashDirX = DashDirX,
                 DashDirY = DashDirY,
