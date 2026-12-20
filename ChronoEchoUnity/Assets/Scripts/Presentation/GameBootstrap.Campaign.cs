@@ -33,9 +33,10 @@ namespace ChronoEcho.Presentation
             public Cue(float at,string caption,PlayerAnimState pose,float look,float gain)
             { At=at; Caption=caption; Pose=pose; Look=look; Gain=gain; }
         }
-        private static readonly Cue[] LinkCues={
+        private Cue[] LinkCues;
+        private static readonly Cue[] Canal={
             new Cue(0,"暗渠泵站   /   接入中",PlayerAnimState.Idle,0,1),
-            new Cue(.6f,"泵站值守员    听得见吗？",PlayerAnimState.Idle,1.4f,.42f),
+            new Cue(.6f,"陈伯    听得见吗？",PlayerAnimState.Idle,1.4f,.42f),
             new Cue(1.7f,"Enter / L3 接听通讯    ·    Tab / View 查看行程",PlayerAnimState.Idle,2.5f,.42f),
             new Cue(3f,"",PlayerAnimState.Idle,0,1)
         };
@@ -44,6 +45,13 @@ namespace ChronoEcho.Presentation
         private void BeginRoomScene()
         {
             if (_chapter==null || _currentView.Level.Id!="canal" || Story.Read("scene.link")!=0) return;
+            StartCues(Canal);
+        }
+
+        private void StartCues(Cue[] cues)
+        {
+            LinkCues=cues;
+            _audio.Twist=_cut;
             var cam=_cameraRig.TargetCamera;
             if (cam==null) return;
             _sceneOrigin=cam.transform.position;
@@ -53,14 +61,21 @@ namespace ChronoEcho.Presentation
             _audio.UpdateMusic(_currentView);
             _scene.Start(LinkCues[LinkCues.Length-1].At,()=>
             {
+                bool finish=_cut;
                 RestoreScene();
-                if (FireStory(StorySignal.FinishScene)) SaveChapter();
+                if(finish)
+                {
+                    if(EastRing.Calibrate(Story)) SaveChapter();
+                    SyncRing(); _talk=Letter;
+                }
+                else if (Story.Set("scene.link",1)) SaveChapter();
             });
         }
 
         private void RestoreScene()
         {
             var cam=_cameraRig.TargetCamera;
+            _cut=false; _audio.Twist=false;
             if (cam!=null) { cam.orthographicSize=_sceneZoom; cam.transform.position=_sceneOrigin; }
             _audio.SetStoryMix(1);
             FlushInputs();
@@ -98,6 +113,12 @@ namespace ChronoEcho.Presentation
             float w=Screen.width,h=Screen.height;
             GUI.DrawTexture(new Rect(0,0,w,48),_texBgDark);
             GUI.DrawTexture(new Rect(0,h-84,w,84),_texBgDark);
+            if(_cut)
+            {
+                for(int i=0;i<4;i++)
+                    GUI.DrawTexture(new Rect(w/2-240+120*i,h/2-35,120,57),Art02.Tex(_scene.Time>1+i*1.3f?"M1_PipeOn":"M1_PipeOff"));
+                if(_scene.Time>=13) GUI.DrawTexture(new Rect(w/2-44,h/2+30,88,88),Art02.Tex("M1_Gear"));
+            }
             GUI.Label(new Rect(0,h-73,w,34),LinkCues[_cueIndex].Caption,_subtitleStyle);
             GUI.Label(new Rect(0,h-40,w,26),"空格 / A 跳过",_subtitleStyle);
         }
@@ -146,7 +167,8 @@ namespace ChronoEcho.Presentation
         private bool FireStory(StorySignal signal)
         {
             if (_chapter==null || _save==null || _levelOrigin!="chapter" || _chapter.Trial || _save.Current.Finished) return false;
-            return Story.Fire(RadioJobs.Rules,_currentView.Level.Id,signal,true);
+            if(signal==StorySignal.Exit) { EastRing.Leave(Story,Room); return true; }
+            return false;
         }
 
         private void SaveChapter()
@@ -177,7 +199,7 @@ namespace ChronoEcho.Presentation
             _save=file; _chapter=file.Current.Run;
             _selectedChallenge=_chapter.Challenge;
             _levelOrigin="chapter";
-            StartLevelInternal(_chapter.BuildRoom());
+            StartLevelInternal(Story.Read("scene.home")==1 && Story.Read("scene.prologue_done")==0 ? BuiltinLevels.Home() : _chapter.BuildRoom());
         }
 
         private void ContinueChapter()
@@ -215,6 +237,7 @@ namespace ChronoEcho.Presentation
         {
             var file=new CampaignSave();
             file.Current.Run.Challenge=_selectedChallenge;
+            file.Current.Story.Set("scene.home",1);
             _store.MarkEntry(file);
             if (!_store.Save(_slot,file,true)) { _slotMessage="写入失败，请检查存储空间。"; OpenSlots(); return; }
             RefreshSlots();
@@ -360,30 +383,7 @@ namespace ChronoEcho.Presentation
             for (int i=0;i<5;i++)
             {
                 int y=162+i*52;
-                string room=ChapterRun.Routes[i*2];
-                var phase=RadioJobs.Phase(Story,i);
-                bool met=Story.Read("met."+room)>0;
-                var contact=ContactFor(room);
-                string task=contact?.Task ?? "查找记录";
-                string detail;
-                switch (_journalPage)
-                {
-                    case 1:
-                        detail=met ? (contact?.Speaker ?? "通讯站")+"    "+(Story.Read("trust."+room)>0?"已协助":Story.Read("fate."+room)>0?"通讯中断":"已联系") : "尚未联系";
-                        break;
-                    case 2:
-                        detail=Story.Read("item."+room)>0 ? (task.StartsWith("找回",StringComparison.Ordinal)?task.Substring(2):task) :
-                            Story.Read("item."+ChapterRun.Routes[i*2+1])>0 ? "补交记录   /   "+ChapterRun.RoomNames[i*2+1] : "暂无委托物品";
-                        break;
-                    case 3:
-                        detail=Story.Read("facility."+room)>0?"通讯线路已恢复":met?"通讯线路未恢复":"尚未调查";
-                        break;
-                    default:
-                        detail=Status[(int)phase]+"    "+(met?task:"");
-                        if (phase==QuestPhase.Deferred) detail+="    在"+ChapterRun.RoomNames[i*2+1]+"取得替代记录";
-                        if (phase==QuestPhase.Carrying) detail+="    通过本房出口交付";
-                        break;
-                }
+                string detail=Detail(i);
                 GUI.DrawTexture(new Rect(36,y,788,46),_texBgPanel);
                 GUI.Label(new Rect(50,y+12,158,26),DistrictNames[i],_headerStyle);
                 GUI.Label(new Rect(212,y+12,600,26),detail,_labelStyle);

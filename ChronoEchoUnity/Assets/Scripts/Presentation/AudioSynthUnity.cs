@@ -132,6 +132,7 @@ namespace ChronoEcho.Presentation
             if (_storyMix<1f && _charging!=null && _charging.isPlaying) _charging.Stop();
         }
 
+        public bool Twist;
         public void UpdateMusic(WorldView view)
         {
             bool charging = !_muted && view.Mode == GameMode.Playing && view.Player.ChargeTicks >= 18;
@@ -152,8 +153,12 @@ namespace ChronoEcho.Presentation
             int zone = ChapterRun.Zone(view.Level.Id);
             string zoneTrack = ChapterRun.Areas[Mathf.Clamp(zone, 0, ChapterRun.Areas.Length - 1)] + "_Theme";
             string name = view.Mode == GameMode.Title ? "Echoes_of_Tomorrow"
+                : Twist ? "Protocol_Collapse"
                 : view.Level.Id == "dojo" ? "Clockwork_Dojo"
-                : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Archon_Overdrive" : "Sanctum_Theme")
+                : view.Level.Id == "prologue-home" ? "Prologue_Kettle99"
+                : view.Level.Id == "knight" && view.Enemies.Count > 0
+                    ? (view.Enemies[0].Alive ? "Furnace_Pursuit" : "Knight_TwelveLamps")
+                : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Archon_Overdrive" : "ARCHON_0")
                 : view.Level.Chapter ? zoneTrack
                 : _combatUntil > view.ElapsedSec ? "Temporal_Rush" : "Broken_Clockwork";
             if (_music.clip != null && !_music.isPlaying) _music.UnPause();

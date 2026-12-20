@@ -425,7 +425,7 @@ namespace ChronoEcho.Core
         // -------------------------------------------------------------------
         private static readonly LevelData Stage4 = BuildFromRows(
             id: "stage-4",
-            name: "终局：墨骸执行者",
+            name: "东环圣堂 · 东环执鸣",
             subtitle: "ARCHON-0",
             width: 40,
             height: 16,
@@ -669,18 +669,18 @@ namespace ChronoEcho.Core
             };
             Tip(start,clues[n]+" · 斩开封板");
             int[][] hazards = {
-                new[]{10,32,61,85,102}, new[]{9,22,40,59,81,99},
-                new[]{10,30,60,87}, new[]{12,28,63,91,105},
+                new[]{10,32,61,85}, new[]{9,22,40,59,81,99},
+                new[]{10,30,60,87}, new[]{12,28,63},
                 new[]{10,33,56,79,100}, Array.Empty<int>(),
                 new[]{8,21,35,49,63,76,90,104}, new[]{11,31,61,83,103},
-                new[]{9,27,48,62,89,102}, new[]{11,32,59,93}
+                new[]{9,27,48,62}, new[]{11,32,59,93}
             };
             foreach(int x in hazards[n]) Line(x,11,n==6?4:3,TileType.Spike);
             // Each high route skips a different hazard or offers a firing position.
             int[][] spans = {
-                new[]{26,56,79},new[]{14,34,91},new[]{8,56},new[]{57,84},
+                new[]{26,56,79},new[]{14,34,91},new[]{8,56},new[]{57,75},
                 new[]{20,39,85},Array.Empty<int>(),new[]{9,32,54},
-                new[]{17,56,90},new[]{37,62,83},new[]{16,54,72}
+                new[]{17,56,90},new[]{34,59,77},new[]{16,54,72}
             };
             foreach(int x in spans[n])
             {
@@ -707,7 +707,7 @@ namespace ChronoEcho.Core
             if(n==6 || n==7) Unit("dojo-drone",EnemyKind.Turret,68,8);
             if(n!=0 && n!=3)
             {
-                int perch = n==2 || n==9 ? 69 : n==6 ? 77 : 92;
+                int perch = n==2 || n==9 ? 69 : n==6 ? 77 : n==8 ? 88 : 92;
                 Line(perch-2,7,5,TileType.OneWay);
                 Unit("watch",EnemyKind.Turret,perch,6);
             }
@@ -729,6 +729,42 @@ namespace ChronoEcho.Core
                 Unit("dojo-drone",EnemyKind.Turret,76,8);
             }
             if(n==9) { Unit("bell",EnemyKind.Turret,77,11); Tip(64,"对准来弹挥刀 · 反射钟环"); }
+            if(n==0 || n==2 || n==3 || n==8)
+            {
+                int width=n==2?98:n==3?92:96, height=n==0||n==2?20:22;
+                var shell=CreateBlankEditableLevel(width);
+                var grid=new int[width*height];
+                for(int y=0;y<12;y++) Array.Copy(m.Grid,y*m.Width,grid,y*width,width-1);
+                m.Width=width; m.Height=height; m.Grid=grid;
+                m.Checkpoints.RemoveAll(cp=>cp.Tx>=width-4);
+                for(int y=0;y<height;y++) { Line(0,y,1,TileType.Solid); Line(width-1,y,1,TileType.Solid); }
+                for(int y=12;y<height;y++) Line(0,y,width,TileType.Solid);
+                m.Goal=shell.Goal;
+                // A second layer of masonry prevents high-speed corner clips at the eastern edge.
+                for(int y=1;y<height-2;y++) Line(width-2,y,1,TileType.Solid);
+                void Gallery(int x,int end)
+                {
+                    for(int y=12;y<height-2;y++) Line(x,y,end-x,TileType.Empty);
+                    Line(x,12,end-x,TileType.OneWay);
+                    for(int y=14;y<height-2;y+=2)
+                    {
+                        Line(x,y,4,TileType.OneWay);
+                        Line(end-4,y,4,TileType.OneWay);
+                    }
+                    Tip(x,"↓ + 跳 下穿检修层 · 两端可逐层返回");
+                }
+                if(n==0) { Gallery(15,30); Unit("sluice-guard",EnemyKind.Shield,25,17); Unit("sluice-watch",EnemyKind.Turret,28,15); }
+                if(n==2) { Gallery(16,29); Gallery(58,79); Unit("reader",EnemyKind.Shield,21,17); Unit("scribe",EnemyKind.Shield,66,17); }
+                if(n==3) { Gallery(65,82); Unit("shaft-guard",EnemyKind.Shield,71,19); Unit("shaft-watch",EnemyKind.Turret,80,17); }
+                if(n==8)
+                {
+                    for(int i=0;i<4;i++) Line(74+i*4,10-i*2,6,TileType.OneWay);
+                    m.Goal=new GridPos(91,3);
+                    Line(89,4,5,TileType.OneWay);
+                    Gallery(11,24);
+                }
+                Line(m.Goal.Tx,m.Goal.Ty,1,TileType.Goal);
+            }
             return m;
         }
 
@@ -793,6 +829,13 @@ namespace ChronoEcho.Core
         }
 
         public static LevelData CreateBlankEditableLevel() => CreateBlankEditableLevel(28);
+
+        public static LevelData Home()
+        {
+            var m=CreateBlankEditableLevel(48);
+            m.Chapter=true; m.Id="prologue-home"; m.Name="东渠阁楼 · 九十九度";
+            return m;
+        }
 
         private static LevelData CreateBlankEditableLevel(int requestedWidth)
         {

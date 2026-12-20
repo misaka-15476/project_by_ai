@@ -88,6 +88,18 @@ namespace ChronoEcho.Presentation
         private float _cacheOpenTime = -1f;
         private bool _wasCacheOpen;
         private SpriteRenderer _playerRenderer;
+        private Vector3 _rideStart;
+        private float _ridePhase;
+        public void RideDevice(int zone,float t)
+        {
+            if(_ridePhase==0 || t<_ridePhase) _rideStart=_playerRenderer.transform.position;
+            _ridePhase=t;
+            _playerScarfLine.gameObject.SetActive(false);
+            Vector3 offset=zone==0?new Vector3(3*t,-3*t,0):
+                zone==1?Vector3.down*(6*t*t):zone==2?Vector3.up*(8*t):
+                new Vector3(3*t,3*Mathf.Sin(Mathf.PI*t),0);
+            _playerRenderer.transform.position=_rideStart+offset;
+        }
         private SpriteRenderer _playerSlashRenderer;
         private LineRenderer _playerScarfLine;
 
@@ -585,6 +597,7 @@ namespace ChronoEcho.Presentation
             int facing = p.Facing == 0 ? 1 : (p.Facing > 0 ? 1 : -1);
 
             _playerMotion.Advance(p.Alive ? p.Anim : PlayerAnimState.Dead, dt);
+            _ridePhase=0;
             _playerRenderer.sprite = Animations.Hero(_playerMotion, false);
             _playerRenderer.gameObject.SetActive(p.Alive || _playerMotion.Age < 8f / 24f);
             _playerRenderer.transform.position = center;
@@ -819,6 +832,19 @@ namespace ChronoEcho.Presentation
                 if (_enemyTimes[i].id != e.Id || _enemyTimes[i].state != state)
                     _enemyTimes[i] = (e.Id, state, _visualTime);
                 float age = _visualTime - _enemyTimes[i].start;
+                if (!e.Alive && e.Id == "knight")
+                {
+                    shieldSr.gameObject.SetActive(false);
+                    sr.gameObject.SetActive(true);
+                    sr.sprite = Art02.Get("M1_Zhou" + Mathf.Clamp((int)(age * 8), 0, 3));
+                    sr.color = Color.white;
+                    // The 680 x 765 sheets share a ground line at row 704.
+                    const float height = 2.4f;
+                    Fit(sr, (e.Facing < 0 ? -1 : 1) * height * 680f / 765f, height);
+                    sr.transform.position = WorldToUnity(e.X + e.W / 2, e.Y + e.H, levelHeightPx)
+                        + Vector3.up * (height * (704f / 765f - .5f));
+                    continue;
+                }
                 if (!e.Alive && age >= 0.25f)
                 {
                     sr.gameObject.SetActive(false);
@@ -854,9 +880,9 @@ namespace ChronoEcho.Presentation
                 }
                 if (e.Id == "knight")
                 {
-                    int frame = !e.Alive ? Mathf.Min(5, (int)(age * 24)) : e.Telegraph > 0 ? Mathf.Min(5, (int)(6 * e.Telegraph)) : (int)(age * 10) % 6;
-                    string atlas = (!e.Alive || e.Stunned || e.HitFlash > 0f) ? "Knight_Reactions" : "Pendulum_Knight";
-                    int row = !e.Alive ? 3 : e.Stunned ? 1 : e.HitFlash > 0f ? 0 : e.Telegraph > 0 ? 2 : e.State == "recover" ? 3 : 0;
+                    int frame = e.Telegraph > 0 ? Mathf.Min(5, (int)(6 * e.Telegraph)) : (int)(age * 10) % 6;
+                    string atlas = (e.Stunned || e.HitFlash > 0f) ? "Knight_Reactions" : "Pendulum_Knight";
+                    int row = e.Stunned ? 1 : e.HitFlash > 0f ? 0 : e.Telegraph > 0 ? 2 : e.State == "recover" ? 3 : 0;
                     sr.sprite = Art02.Get($"{atlas}_{row}_{frame}");
                     Fit(sr, facing * 2.1f, 2.1f);
                 }

@@ -235,6 +235,7 @@ namespace ChronoEcho.Core
             uint seed = GameConstants.DefaultSeed,
             GameMode mode = GameMode.Playing, ChallengeModifier challenge = ChallengeModifier.Standard)
         {
+            AwaitCalibration=false;
             Level = level.Clone();
             Seed = seed;
             Mode = mode;
@@ -259,6 +260,7 @@ namespace ChronoEcho.Core
 
         public void LoadLevel(LevelData level, GameMode? mode = null)
         {
+            AwaitCalibration=false;
             Level = level.Clone();
             if (mode.HasValue)
             {
@@ -826,8 +828,10 @@ namespace ChronoEcho.Core
             return h.Digest();
         }
 
+        public bool AwaitCalibration;
         private bool CanExit()
         {
+            if (AwaitCalibration) return false;
             bool bossCleared = Boss == null || !Boss.Alive;
             if (Level.Id == "dojo")
                 bossCleared = !Enemies.Exists(e => e.Alive && (e.Hammer || e.Drone));

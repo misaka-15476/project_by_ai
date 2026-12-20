@@ -124,7 +124,8 @@ namespace ChronoEcho.Presentation
             float targetLookAhead = _leadDirection * _lookAheadUnits;
             _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, targetLookAhead, ref _velLookAhead, _lookAheadSmoothTime, Mathf.Infinity, safeDt);
 
-            float focus = playerUnity.y + .35f;
+            float descent = view.Level.Height>=20 && !p.Grounded ? Mathf.Clamp01(p.Vy / 460f) : 0f;
+            float focus = playerUnity.y + .35f - descent * 1.35f;
             _focusY = p.Grounded ? focus : Mathf.Clamp(_focusY, focus - 1.2f, focus + .65f);
             Vector2 desired = new Vector2(playerUnity.x + _currentLookAhead, _focusY);
             Vector2 clampedTarget = ClampToLevelBounds(desired, view.Level, cam);
