@@ -68,10 +68,10 @@ namespace ChronoEcho.Core
         private const float TurretH = 26f;
         private const int TurretHp = 2;
         private const float TurretRange = 420f;
-        private const int TurretChargeTicks = 78; // 0.65s
-        private const int TurretRecoverTicks = 108; // 0.90s
+        private int TurretChargeTicks => 78 - 4 * _tier;
+        private int TurretRecoverTicks => 108 - 8 * _tier;
         private const int TurretInitialCooldown = 42;
-        private const float TurretBoltSpeed = 320f;
+        private float TurretBoltSpeed => 320f + 18f * _tier;
 
         // Shield sentinel constants
         private const float ShieldW = 26f;
@@ -79,7 +79,7 @@ namespace ChronoEcho.Core
         private const int ShieldHp = 3;
         private const float ShieldDefaultPatrolPx = 96f;
         private const float ShieldPatrolSpeed = 58f;
-        private const float ShieldAlertSpeed = 74f;
+        private float ShieldAlertSpeed => 74f + 8f * _tier;
         private const float ShieldAlertRangeX = 210f;
         private const float ShieldAlertRangeY = 96f;
         private const int ShieldStunTicks = 240; // 2.0s
@@ -90,10 +90,10 @@ namespace ChronoEcho.Core
         private const int StalkerHp = 2;
         private const float StalkerDetectX = 280f;
         private const float StalkerDetectY = 112f;
-        private const int StalkerTelegraphTicks = 50; // ~0.42s
+        private int StalkerTelegraphTicks => 50 - 2 * _tier;
         private const int StalkerLungeTicks = 31; // ~0.26s
-        private const float StalkerLungeSpeed = 440f;
-        private const int StalkerRecoverTicks = 66; // 0.55s
+        private float StalkerLungeSpeed => 440f + 15f * _tier;
+        private int StalkerRecoverTicks => 66 - 5 * _tier;
 
         private const int HitFlashMaxTicks = 12;
         private const int InvulnOnHitTicks = 14;
@@ -133,14 +133,17 @@ namespace ChronoEcho.Core
         private int _stateTicks;
         private int _cooldownTicks;
         private int _knightBeat;
-        public bool Sweeping => Id=="knight" && (_knightBeat % 2)==1;
+        public bool Sweeping => (Id=="knight" || (Hammer && _tier == 4)) && (_knightBeat % 2)==1;
         private int _stunTicks;
         private float _aimDirX = -1f;
         private float _aimDirY;
         private bool _grounded;
 
-        public EnemyEntity(EnemyDef def)
+        private readonly int _tier;
+
+        public EnemyEntity(EnemyDef def, int tier = 0)
         {
+            _tier = Math.Max(0, Math.Min(4, tier));
             const float tileSize = GameConstants.TileSize;
             Id = def.Id;
             Kind = def.Kind;
@@ -267,12 +270,12 @@ namespace ChronoEcho.Core
             float dx = ctx.PlayerRect.X + ctx.PlayerRect.W/2 - x;
             float dy = ctx.PlayerRect.Y + ctx.PlayerRect.H/2 - y;
             // Commit the knight to its facing so a dash can expose its back.
-            if (Id!="knight" || (State != EnemyState.Charge && State != EnemyState.Recover))
+            if ((Id!="knight" && !Sweeping) || (State != EnemyState.Charge && State != EnemyState.Recover))
                 Facing = dx > 0 ? 1 : -1;
             if (State != EnemyState.Charge)
             {
                 if (_cooldownTicks > 0) { _cooldownTicks--; if (_cooldownTicks < 95) State = EnemyState.Idle; return; }
-                if (!ctx.PlayerAlive || Math.Abs(dx) > (Id=="knight" ? 146 : Hammer ? 90 : 260)) return;
+                if (!ctx.PlayerAlive || Math.Abs(dx) > (Id=="knight" ? 146 : Sweeping ? 120 : Hammer ? 90 : 260)) return;
                 State = EnemyState.Charge;
                 _stateTicks = 0;
                 ctx.Events.Add(new GameEvent { Type = Hammer ? GameEventType.HammerWarn : GameEventType.JamLock, X=x, Y=y });
@@ -281,7 +284,7 @@ namespace ChronoEcho.Core
             if (Telegraph < 1) return;
             State = EnemyState.Recover;
             Telegraph = 0;
-            _cooldownTicks = Id=="knight" ? (Hp<=12 ? 81 : 110) : 125;
+            _cooldownTicks = Id=="knight" ? (Hp<=12 ? 81 : 110) : 125 - _tier * 9;
             if (Sweeping)
             {
                 _knightBeat++;
@@ -299,6 +302,7 @@ namespace ChronoEcho.Core
                     if (sweep) ctx.SpawnBullet(x,y-9,side*175,0,BulletOwner.Enemy,9f);
                 }
             }
+            else if (Hammer && _tier == 4) _knightBeat++;
             if (Drone)
             {
                 float length = Math.Max(1f, (float)Math.Sqrt(dx*dx + dy*dy));

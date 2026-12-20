@@ -101,6 +101,62 @@ namespace ChronoEcho.Tests
         }
 
         [Test]
+        public void ContactProgressIsOptionalAndScopedToRoom()
+        {
+            var run = new ChapterRun { Index=3, Extension=1 };
+            Assert.That(run.Valid, Is.True);
+            Assert.That(run.Speak("stairs",true), Is.False);
+            Assert.That(run.Speak("shards",false), Is.True);
+            Assert.That(run.Contacts, Is.EqualTo(64));
+            Assert.That(run.Requests, Is.Zero);
+            Assert.That(run.Speak("shards",true), Is.True);
+            Assert.That(run.Resolved, Is.Zero);
+            Assert.That(run.Advance(new WorldView { Level=run.BuildRoom(), Cleared=true, MemoryTaken=true }), Is.True);
+            Assert.That(run.Resolved, Is.EqualTo(64));
+            Assert.That(run.Speak("shards",true), Is.False);
+            Assert.That(new ChapterRun { Requests=1 }.Valid, Is.False);
+            Assert.That(new ChapterRun { Contacts=1024 }.Valid, Is.False);
+        }
+
+        [Test]
+        public void ChapterTurretsFireProgressivelyFaster()
+        {
+            int previous = int.MaxValue;
+            for (int tier=0; tier<5; tier++)
+            {
+                var level = BuiltinLevels.CreateBlankEditableLevel();
+                level.Chapter = true;
+                level.Id = ChapterRun.Routes[2*tier];
+                level.Enemies.Add(new EnemyDef { Id="test", Kind=EnemyKind.Turret, Tx=8, Ty=11 });
+                var world = new GameWorld(level);
+                int ticks = 0;
+                while (ticks < 180 && world.Enemies[0].State != EnemyState.Recover)
+                {
+                    world.Step(InputFrame.CreateEmpty(world.Tick));
+                    ticks++;
+                }
+                Assert.That(ticks, Is.LessThan(180));
+                Assert.That(ticks, Is.LessThan(previous));
+                previous = ticks;
+            }
+        }
+
+        [Test]
+        public void SanctumHammerAlternatesSlamAndSweep()
+        {
+            var enemy = new EnemyEntity(new EnemyDef { Id="dojo-hammer", Kind=EnemyKind.Stalker, Tx=5, Ty=11 },4);
+            var ctx = new EnemyUpdateContext {
+                PlayerAlive=true, PlayerRect=new RectF(195,352,18,30),
+                Events=new System.Collections.Generic.List<GameEvent>()
+            };
+            for (int i=0; i<245; i++) enemy.Update(ctx);
+            var hits=ctx.Events.FindAll(e=>e.Type==GameEventType.HammerSlam);
+            Assert.That(hits.Count, Is.EqualTo(2));
+            Assert.That(hits[0].Id, Is.Not.EqualTo("sweep"));
+            Assert.That(hits[1].Id, Is.EqualTo("sweep"));
+        }
+
+        [Test]
         public void ChapterRoute()
         {
             var chapter = new ChapterRun();

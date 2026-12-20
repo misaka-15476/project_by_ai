@@ -542,7 +542,7 @@ namespace ChronoEcho.Core
                 {
                     int threats = 0;
                     foreach (var other in Enemies)
-                        if (other.Alive && other.Telegraph > 0) threats++;
+                        if (other.Alive && (other.State == EnemyState.Charge || other.State == EnemyState.Telegraph)) threats++;
                     enemyCtx.PlayerAlive &= threats < 2 && Math.Abs(enemy.X - Player.X) < 390;
                 }
                 enemy.Update(enemyCtx);
@@ -1008,7 +1008,7 @@ namespace ChronoEcho.Core
             {
                 for (int i = 0; i < Level.Enemies.Count; i++)
                 {
-                    Enemies.Add(new EnemyEntity(Level.Enemies[i]));
+                    Enemies.Add(new EnemyEntity(Level.Enemies[i], Level.Chapter ? ChapterRun.Zone(Level.Id) : 0));
                 }
             }
 

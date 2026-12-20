@@ -12,6 +12,19 @@ namespace ChronoEcho.Core
         public bool Annex;
         public int Extension;
         public int Memories;
+        // Old saves deserialize missing fields as zero. Each bit belongs to a district.
+        public int Contacts;
+        public int Requests;
+        public int Resolved => Requests & Memories;
+
+        public bool Speak(string roomId, bool accept)
+        {
+            if (!Valid || Extension == 0 || Trial || roomId != RoomId) return false;
+            int bit = 1 << (Index*2+Extension-1);
+            Contacts |= bit;
+            if (accept) Requests |= bit;
+            return true;
+        }
         public static readonly string[] RoomNames = { "暗渠泵站","雨幕屋脊","回声书库","双摆天井","浇铸吊台","摆锤骑士","碎星高架","镜背密道","长枪阶庭","钟鸣前厅" };
         public bool Trial;
         public int Seals;
@@ -52,6 +65,7 @@ namespace ChronoEcho.Core
         public bool Valid => Index >= 0 && Index < Count && (!Annex || Index < Count - 1)
             && (!Trial || Extension == 2) && Seals >= 0 && Seals < 32
             && Extension >= 0 && Extension <= 2 && !(Annex && Extension != 0) && Memories >= 0 && Memories < 1024
+            && Contacts >= 0 && Contacts < 1024 && (Requests & ~Contacts) == 0
             && Seconds >= 0 && !float.IsInfinity(Seconds) && Deaths >= 0 && Parries >= 0
             && Bounces >= 0 && Style >= 0 && Enum.IsDefined(typeof(ChallengeModifier), Challenge);
         private static readonly string[] SideRooms = { "aqueduct", "sync", "forge", "rift" };
@@ -690,6 +704,23 @@ namespace ChronoEcho.Core
                 int perch = n==2 || n==9 ? 69 : n==6 ? 77 : 92;
                 Line(perch-2,7,5,TileType.OneWay);
                 Unit("watch",EnemyKind.Turret,perch,6);
+            }
+            if (n == 6)
+            {
+                Tip(55,"干扰机掩护突袭 · 从高架越过或先冻结");
+                Unit("outrider",EnemyKind.Stalker,70,11);
+            }
+            if (n == 7 || n == 9)
+            {
+                int guard = n == 7 ? 77 : 82;
+                Tip(guard-11,"中继灯保护突袭者 · 绕后拆灯或用蓄力破防");
+                Unit("forge-guard",EnemyKind.Stalker,guard,11);
+                Unit("relay",EnemyKind.Turret,guard+4,9);
+            }
+            if (n == 8)
+            {
+                Tip(56,"重锤与横扫交替 · 看准朝向绕背");
+                Unit("dojo-drone",EnemyKind.Turret,76,8);
             }
             if(n==9) { Unit("bell",EnemyKind.Turret,77,11); Tip(64,"对准来弹挥刀 · 反射钟环"); }
             return m;

@@ -37,6 +37,7 @@ namespace ChronoEcho.Presentation
         private Transform _xrayRoot;
 
         // Cached tile renderers (rebuilt only when level grid changes)
+        private readonly List<SpriteRenderer> _tileBacks = new List<SpriteRenderer>();
         private readonly List<SpriteRenderer> _tileRenderers = new List<SpriteRenderer>(512);
         private readonly List<SpriteRenderer> _decorRenderers = new List<SpriteRenderer>(48);
         private string _builtLevelKey = string.Empty;
@@ -314,7 +315,7 @@ namespace ChronoEcho.Presentation
             if (_builtLevelKey == key) return;
             _builtLevelKey = key;
 
-            int needed = 0;
+            int needed = 0, backs = 0;
             int[] grid = level.Grid ?? Array.Empty<int>();
             for (int ty = 0; ty < level.Height; ty++)
             {
@@ -333,11 +334,29 @@ namespace ChronoEcho.Presentation
                     sr.color = Color.white;
 
                     sr.sprite = Animations.Tile(level, tx, ty, tile);
+                    float height = tile == TileType.OneWay ? .45f : 1f;
+                    sr.transform.position += Vector3.up * ((1f-height)*.5f);
+                    Fit(sr, 1f, height);
                     sr.sortingOrder = tile == TileType.Spike ? 3 : 1;
+
+                    // One continuous backing per run seals transparent corners and sampling seams.
+                    if (tile != TileType.Spike && (tx == 0 || grid[idx-1] != (int)tile))
+                    {
+                        int length = 1;
+                        while (tx+length < level.Width && idx+length < grid.Length && grid[idx+length] == (int)tile) length++;
+                        float depth = tile == TileType.OneWay ? .14f : 1f;
+                        var back = GetOrAddRenderer(_tileBacks, backs++, "Terrain", _tilesRoot, "Tiles", 0);
+                        back.gameObject.SetActive(true);
+                        back.sprite = _art.WhitePixel;
+                        back.color = new Color32(31,34,46,255);
+                        back.transform.position = sr.transform.position + new Vector3((length-1)*.5f,(height-depth)*.5f,0);
+                        Fit(back,length,depth);
+                    }
                     needed++;
                 }
             }
 
+            HideTail(_tileBacks, backs);
             for (int i = needed; i < _tileRenderers.Count; i++)
             {
                 _tileRenderers[i].gameObject.SetActive(false);
@@ -551,6 +570,15 @@ namespace ChronoEcho.Presentation
                     : p.CounterTicks > 36 ? Art02.Get("Hero_Dash_1_" + (54-p.CounterTicks)/3)
                     : Art02.Get(p.ChargeTicks < 60 ? "Hero_Charge_0_" + (p.ChargeTicks-18)/7 : "Hero_Charge_1_" + (int)(_visualTime*10)%6);
                 Fit(_playerRenderer, facing * 1.22f, 1.4f);
+            }
+            // Keep the sole on the collision plane even during landing squash.
+            if (p.Grounded && p.Alive && !_art.IsOverride(_playerRenderer.sprite))
+            {
+                var frame = _playerRenderer.sprite;
+                float sole = frame.rect.height == 252 ? 110f : _playerMotion.Index / 8 == 1 ? 112f : 115f;
+                float offset = sole * _playerRenderer.transform.localScale.y / frame.pixelsPerUnit;
+                center += Vector3.up * (offset - p.H / (2f*GameConstants.TileSize));
+                _playerRenderer.transform.position = center;
             }
             // Invuln blink & dash glow
             bool blinkOff = !ReduceFlash && p.InvulnTimer > 0f && (Mathf.FloorToInt(_visualTime * 24f) % 2 == 0);
@@ -1406,6 +1434,7 @@ namespace ChronoEcho.Presentation
 
         private void OnDestroy()
         {
+            Animations?.ReleaseTiles();
             if (_art != null)
             {
                 _art.Dispose();
