@@ -58,7 +58,7 @@ namespace ChronoEcho.Core
     /// Deterministic enemy AI state machines (Turret, Shield Sentinel, Stalker Assassin).
     /// Exact C# port of TypeScript src/game/enemies.ts.
     /// </summary>
-    public sealed class EnemyEntity
+    public sealed partial class EnemyEntity
     {
         private const float Gravity = 1050f;
         private const float MaxFallSpeed = 560f;
@@ -244,12 +244,16 @@ namespace ChronoEcho.Core
 
             if (Stunned && Kind != EnemyKind.Shield)
             {
+                if (IsHunter) { Move=HunterMove.None; _followUp=false; Telegraph=0; }
                 if (--_stunTicks <= 0) { Stunned = false; State = EnemyState.Idle; _cooldownTicks = 45; Poise = 3; }
                 if (Hammer || Kind == EnemyKind.Stalker) { Vx *= 0.85f; ApplyGroundPhysics(ctx); }
                 return;
             }
             if (Dummy) return;
-            if (Hammer || Drone) { UpdateElite(ctx); return; }
+            if (Id=="knight") { UpdateZhou(ctx); return; }
+            if (Hammer) { UpdateHammer(ctx); return; }
+            if (Drone) { UpdateJammer(ctx); return; }
+            if (Id=="relay") { UpdateRelay(ctx); return; }
             if (Kind == EnemyKind.Turret)
             {
                 UpdateTurret(ctx);
@@ -264,7 +268,7 @@ namespace ChronoEcho.Core
             }
         }
 
-        private void UpdateElite(EnemyUpdateContext ctx)
+        private bool ChargeReady(EnemyUpdateContext ctx,float range,int frames,int cooldown)
         {
             float x = X + W/2, y = Y + H/2;
             float dx = ctx.PlayerRect.X + ctx.PlayerRect.W/2 - x;
@@ -274,17 +278,23 @@ namespace ChronoEcho.Core
                 Facing = dx > 0 ? 1 : -1;
             if (State != EnemyState.Charge)
             {
-                if (_cooldownTicks > 0) { _cooldownTicks--; if (_cooldownTicks < 95) State = EnemyState.Idle; return; }
-                if (!ctx.PlayerAlive || Math.Abs(dx) > (Id=="knight" ? 146 : Sweeping ? 120 : Hammer ? 90 : 260)) return;
+                if (_cooldownTicks > 0) { _cooldownTicks--; if (_cooldownTicks < 95) State = EnemyState.Idle; return false; }
+                if (!ctx.PlayerAlive || Math.Abs(dx) > range) return false;
                 State = EnemyState.Charge;
                 _stateTicks = 0;
                 ctx.Events.Add(new GameEvent { Type = Hammer ? GameEventType.HammerWarn : GameEventType.JamLock, X=x, Y=y });
             }
-            Telegraph = ++_stateTicks / (Sweeping ? 54f : Hammer ? 78f : 60f);
-            if (Telegraph < 1) return;
+            Telegraph = ++_stateTicks / (float)frames;
+            if (Telegraph < 1) return false;
             State = EnemyState.Recover;
             Telegraph = 0;
-            _cooldownTicks = Id=="knight" ? (Hp<=12 ? 81 : 110) : 125 - _tier * 9;
+            _cooldownTicks = cooldown;
+            return true;
+        }
+
+        private void HammerImpact(EnemyUpdateContext ctx)
+        {
+            float x=X+W/2,y=Y+H/2;
             if (Sweeping)
             {
                 _knightBeat++;
@@ -292,22 +302,6 @@ namespace ChronoEcho.Core
                 return;
             }
             ctx.Events.Add(new GameEvent { Type = Hammer ? GameEventType.HammerSlam : GameEventType.JamFire, X=x, Y=y });
-            if (Id=="knight")
-            {
-                _knightBeat++;
-                bool sweep = Hp <= 12;
-                foreach(int side in new[]{-1,1})
-                {
-                    ctx.SpawnBullet(x,y+6,side*260,0,BulletOwner.Enemy,8f);
-                    if (sweep) ctx.SpawnBullet(x,y-9,side*175,0,BulletOwner.Enemy,9f);
-                }
-            }
-            else if (Hammer && _tier == 4) _knightBeat++;
-            if (Drone)
-            {
-                float length = Math.Max(1f, (float)Math.Sqrt(dx*dx + dy*dy));
-                ctx.SpawnBullet(x,y,dx*190/length,dy*190/length,BulletOwner.Enemy,5f);
-            }
         }
 
         public void BreakPoise()
@@ -433,6 +427,7 @@ namespace ChronoEcho.Core
 
         public void HashInto(Fnv1aHasher h)
         {
+            if (IsHunter) h.Int((int)Move).Int(_beat).Bool(_grounded).Bool(_followUp);
             h.String(Id).Int(Poise).Int(LastStrikeTick).Bool(LastEcho)
                 .String(KindToString(Kind))
                 .Float(X)
@@ -459,7 +454,7 @@ namespace ChronoEcho.Core
         {
             return new EnemyView
             {
-                Id = Id,
+                Id = Id, HunterAction = Move,
                 Poise = Poise, Sweeping = Sweeping,
                 Kind = Kind,
                 X = X,
@@ -480,276 +475,6 @@ namespace ChronoEcho.Core
                 Alive = Alive,
                 HitFlash = (float)HitFlashTicks / HitFlashMaxTicks,
             };
-        }
-
-        private void UpdateTurret(EnemyUpdateContext ctx)
-        {
-            float cx = X + W * 0.5f;
-            float cy = Y + H * 0.5f;
-            float px = ctx.PlayerRect.X + ctx.PlayerRect.W * 0.5f;
-            float py = ctx.PlayerRect.Y + ctx.PlayerRect.H * 0.5f;
-
-            float dx = px - cx;
-            float dy = py - cy;
-            float dist = (float)Math.Sqrt((double)dx * dx + (double)dy * dy);
-
-            if (State == EnemyState.Idle)
-            {
-                Telegraph = 0f;
-                if (_cooldownTicks > 0)
-                {
-                    _cooldownTicks--;
-                    return;
-                }
-
-                if (ctx.PlayerAlive && dist > 1f && dist <= TurretRange)
-                {
-                    RaycastHit hit = Physics2D.RaycastWorld(ctx.Level, ctx.ExtraSolids, cx, cy, px, py);
-                    ctx.Rays.Add(new RayDebug
-                    {
-                        X1 = cx,
-                        Y1 = cy,
-                        X2 = hit.Hit ? hit.X : px,
-                        Y2 = hit.Hit ? hit.Y : py,
-                        Hit = hit.Hit,
-                        Label = Id + ":los",
-                    });
-
-                    if (!hit.Hit)
-                    {
-                        Facing = dx >= 0f ? 1 : -1;
-                        _aimDirX = dx / dist;
-                        _aimDirY = dy / dist;
-                        State = EnemyState.Charge;
-                        _stateTicks = 0;
-                        Telegraph = 0f;
-                    }
-                }
-                return;
-            }
-
-            if (State == EnemyState.Charge)
-            {
-                _stateTicks++;
-                Telegraph = Math.Min(1f, (float)_stateTicks / TurretChargeTicks);
-
-                // Track player during early/mid charge, lock final 12 ticks for crisp readability
-                if (ctx.PlayerAlive && dist > 1f && _stateTicks <= TurretChargeTicks - 12)
-                {
-                    Facing = dx >= 0f ? 1 : -1;
-                    _aimDirX = dx / dist;
-                    _aimDirY = dy / dist;
-                }
-
-                if (_stateTicks >= TurretChargeTicks)
-                {
-                    float muzzleX = cx + _aimDirX * 14f;
-                    float muzzleY = cy + _aimDirY * 14f;
-                    ctx.SpawnBullet(
-                        muzzleX,
-                        muzzleY,
-                        _aimDirX * TurretBoltSpeed,
-                        _aimDirY * TurretBoltSpeed,
-                        BulletOwner.Enemy,
-                        Id=="bell" ? 9f : 5f);
-                    ctx.Events.Add(new GameEvent
-                    {
-                        Type = GameEventType.BulletFire,
-                        X = muzzleX,
-                        Y = muzzleY,
-                        Owner = BulletOwner.Enemy,
-                    });
-                    State = EnemyState.Recover;
-                    _stateTicks = 0;
-                    Telegraph = 0f;
-                }
-                return;
-            }
-
-            // Recover
-            Telegraph = 0f;
-            _stateTicks++;
-            if (_stateTicks >= TurretRecoverTicks)
-            {
-                State = EnemyState.Idle;
-                _stateTicks = 0;
-                _cooldownTicks = 12;
-            }
-        }
-
-        private void UpdateShield(EnemyUpdateContext ctx)
-        {
-            float cx = X + W * 0.5f;
-            float cy = Y + H * 0.5f;
-            float px = ctx.PlayerRect.X + ctx.PlayerRect.W * 0.5f;
-            float py = ctx.PlayerRect.Y + ctx.PlayerRect.H * 0.5f;
-
-            if (Stunned)
-            {
-                State = EnemyState.Stunned;
-                Telegraph = 0f;
-                Vx *= 0.85f;
-                if (Math.Abs(Vx) < 2f)
-                {
-                    Vx = 0f;
-                }
-                _stunTicks--;
-                if (_stunTicks <= 0)
-                {
-                    Stunned = false;
-                    ShieldActive = Kind == EnemyKind.Shield;
-                    State = EnemyState.Patrol;
-                }
-                ApplyGroundPhysics(ctx);
-                return;
-            }
-
-            float dx = px - cx;
-            float dy = py - cy;
-            bool seesPlayer =
-                ctx.PlayerAlive &&
-                Math.Abs(dx) <= ShieldAlertRangeX &&
-                Math.Abs(dy) <= ShieldAlertRangeY;
-
-            if (seesPlayer)
-            {
-                State = EnemyState.Alert;
-                if (Math.Abs(dx) > 10f)
-                {
-                    Facing = dx >= 0f ? 1 : -1;
-                }
-                float nextCenterX = cx + Facing * ShieldAlertSpeed * GameConstants.FixedDtF;
-                bool withinPatrol = Math.Abs(nextCenterX - HomeX) <= PatrolRangePx + 16f;
-                bool hasFloorAhead = HasFloorAhead(ctx.Level, Facing);
-                if (withinPatrol && hasFloorAhead && Math.Abs(dx) > 26f)
-                {
-                    Vx = Facing * ShieldAlertSpeed;
-                }
-                else
-                {
-                    Vx = 0f;
-                }
-            }
-            else
-            {
-                State = EnemyState.Patrol;
-                bool atPatrolLimit =
-                    (Facing == 1 && cx >= HomeX + PatrolRangePx) ||
-                    (Facing == -1 && cx <= HomeX - PatrolRangePx);
-                bool hasFloorAhead = HasFloorAhead(ctx.Level, Facing);
-
-                if (atPatrolLimit || !hasFloorAhead)
-                {
-                    Facing = Facing == 1 ? -1 : 1;
-                }
-                Vx = Facing * ShieldPatrolSpeed;
-            }
-
-            bool hitX = ApplyGroundPhysics(ctx);
-            if (hitX && State == EnemyState.Patrol)
-            {
-                Facing = Facing == 1 ? -1 : 1;
-            }
-        }
-
-        private void UpdateStalker(EnemyUpdateContext ctx)
-        {
-            float cx = X + W * 0.5f;
-            float cy = Y + H * 0.5f;
-            float px = ctx.PlayerRect.X + ctx.PlayerRect.W * 0.5f;
-            float py = ctx.PlayerRect.Y + ctx.PlayerRect.H * 0.5f;
-            float dx = px - cx;
-            float dy = py - cy;
-
-            if (State == EnemyState.Idle)
-            {
-                Telegraph = 0f;
-                Vx *= 0.82f;
-                if (Math.Abs(Vx) < 2f)
-                {
-                    Vx = 0f;
-                }
-
-                if (_cooldownTicks > 0)
-                {
-                    _cooldownTicks--;
-                }
-                else if (ctx.PlayerAlive &&
-                         Math.Abs(dx) <= StalkerDetectX &&
-                         Math.Abs(dy) <= StalkerDetectY)
-                {
-                    RaycastHit los = Physics2D.RaycastWorld(ctx.Level, ctx.ExtraSolids, cx, cy, px, py);
-                    if (!los.Hit)
-                    {
-                        Facing = dx >= 0f ? 1 : -1;
-                        State = EnemyState.Telegraph;
-                        _stateTicks = 0;
-                        Telegraph = 0f;
-                        Vx = 0f;
-                    }
-                }
-
-                ApplyGroundPhysics(ctx);
-                return;
-            }
-
-            if (State == EnemyState.Telegraph)
-            {
-                _stateTicks++;
-                Telegraph = Math.Min(1f, (float)_stateTicks / StalkerTelegraphTicks);
-                Vx = 0f;
-
-                if (ctx.PlayerAlive && _stateTicks <= (int)Math.Floor(StalkerTelegraphTicks * 0.6))
-                {
-                    Facing = dx >= 0f ? 1 : -1;
-                }
-
-                ApplyGroundPhysics(ctx);
-
-                if (_stateTicks >= StalkerTelegraphTicks)
-                {
-                    State = EnemyState.Lunge;
-                    _stateTicks = 0;
-                    Telegraph = 1f;
-                    Vx = Facing * StalkerLungeSpeed;
-                }
-                return;
-            }
-
-            if (State == EnemyState.Lunge)
-            {
-                _stateTicks++;
-                Telegraph = 0f;
-                Vx = Facing * StalkerLungeSpeed;
-                bool hitX = ApplyGroundPhysics(ctx);
-
-                // Avoid lunging off a cliff into spikes
-                bool floorAhead = HasFloorAhead(ctx.Level, Facing);
-                if (hitX || (!floorAhead && _grounded) || _stateTicks >= StalkerLungeTicks)
-                {
-                    State = EnemyState.Recover;
-                    _stateTicks = 0;
-                    Vx = 0f;
-                }
-                return;
-            }
-
-            // Recover
-            Telegraph = 0f;
-            Vx *= 0.8f;
-            if (Math.Abs(Vx) < 2f)
-            {
-                Vx = 0f;
-            }
-            _stateTicks++;
-            ApplyGroundPhysics(ctx);
-
-            if (_stateTicks >= StalkerRecoverTicks)
-            {
-                State = EnemyState.Idle;
-                _stateTicks = 0;
-                _cooldownTicks = 18;
-            }
         }
 
         private bool HasFloorAhead(LevelData level, int dir)

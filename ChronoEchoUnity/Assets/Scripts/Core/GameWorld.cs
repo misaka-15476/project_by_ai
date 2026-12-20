@@ -835,7 +835,7 @@ namespace ChronoEcho.Core
             bool bossCleared = Boss == null || !Boss.Alive;
             if (Level.Id == "dojo")
                 bossCleared = !Enemies.Exists(e => e.Alive && (e.Hammer || e.Drone));
-            if (Level.Id == "forge" || Level.Id=="knight") bossCleared = !Enemies.Exists(e => e.Alive);
+            if (Level.Id == "forge" || Level.Id=="knight" || Level.Id=="hunt-yard") bossCleared = !Enemies.Exists(e => e.Alive);
             int trial = Level.Chapter ? Array.IndexOf(ChapterRun.Trials, Level.Id) : -1;
             if (trial >= 0)
                 bossCleared = ChapterRun.TrialReady(trial, EchoBounceCount, ParryCount, Enemies.Exists(e=>e.Alive) ? 1 : 0);

@@ -38,10 +38,10 @@ namespace ChronoEcho.Tests
             Assert.That(v.DeathCount, Is.Zero);
             Assert.That(v.Player.Hp, Is.EqualTo(3));
             Assert.That(v.EchoBounceCount, Is.EqualTo(1));
-            Assert.That(v.EnemiesKilled, Is.EqualTo(2));
+            Assert.That(v.EnemiesKilled, Is.EqualTo(4));
             Assert.That(v.ParryCount, Is.EqualTo(2));
-            Assert.That(v.StylePoints, Is.EqualTo(1300));
-            Assert.That(v.PeakStyleCombo, Is.EqualTo(5));
+            Assert.That(v.StylePoints, Is.EqualTo(1600));
+            Assert.That(v.PeakStyleCombo, Is.EqualTo(7));
         }
 
         [TestCase(ChallengeModifier.Turbo, 1200)]

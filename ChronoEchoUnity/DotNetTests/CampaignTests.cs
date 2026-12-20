@@ -10,7 +10,7 @@ namespace ChronoEcho.Tests
         [TestCase(2, 929, 0, 3)]
         [TestCase(3, 1410, 1, 1)]
         [TestCase(4, 1038, 0, 2)]
-        [TestCase(5, 1441, 0, 3)]
+        [TestCase(5, 1449, 0, 3)]
         public void ReplayStandardStage(int stage, int ticks, int deaths, int hp)
         {
             var rows = File.ReadAllLines(Path.Combine(TestContext.CurrentContext.TestDirectory, "Routes", stage == 4 ? "route4_v02.txt" : $"route{stage}.txt"));

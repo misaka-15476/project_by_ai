@@ -517,6 +517,7 @@ namespace ChronoEcho.Core
 
     public class EnemyView
     {
+        public HunterMove HunterAction;
         public bool Reinforced;
         public bool Sweeping;
         public int Poise;

@@ -88,6 +88,7 @@ namespace ChronoEcho.Presentation
         // Standalone rendering and save round-trip check. Never use the player's slots.
         private IEnumerator Start()
         {
+            if (TryModule()) yield break;
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-checkChapter")>=0 && Directory.Exists(Path.Combine(Application.dataPath,"Routes")))
             {
                 yield return RunChapter();

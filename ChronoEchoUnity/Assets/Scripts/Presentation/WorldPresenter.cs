@@ -848,6 +848,15 @@ namespace ChronoEcho.Presentation
                     warn.sprite = Art02.Get($"Threat_Signs_{sign}_{Mathf.Min(5,(int)(e.Telegraph*6))}");
                     warn.transform.position = WorldToUnity(e.X+e.W/2+(e.Sweeping ? e.Facing*64 : sign==2 ? e.Facing*70 : 0), e.Y+(lockOn ? e.H/2 : e.H), levelHeightPx);
                     Fit(warn,e.Sweeping ? 4f : hammerWarn ? 5.3f : lockOn ? 1.6f : 3f,1.2f);
+                    if(sign==2)
+                    {
+                        bool rising=e.HunterAction==HunterMove.Rising;
+                        bool leap=e.HunterAction==HunterMove.Pounce;
+                        float reach=rising?26:leap?110:e.HunterAction==HunterMove.Thrust?118:34;
+                        warn.transform.position=WorldToUnity(e.X+e.W/2+e.Facing*reach/2,
+                            e.Y+e.H-(rising?54:leap?28:0),levelHeightPx);
+                        Fit(warn,reach/32f,rising?2.5f:leap?1.8f:1.1f);
+                    }
                 }
                 SpriteRenderer sr = GetOrAddRenderer(_enemyRenderers, i, "Enemy", _actorsRoot, "Enemies", 5);
                 SpriteRenderer shieldSr = GetOrAddRenderer(_enemyShieldRenderers, i, "EnemyShieldArc", _actorsRoot, "Enemies", 7);
