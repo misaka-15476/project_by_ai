@@ -1,5 +1,17 @@
 # CHRONO-ECHO // 时序回响
 
+## Windows 试玩 · v0.7.1
+
+[下载 Windows 64 位试玩包](https://github.com/misaka-15476/project_by_ai/releases/download/v0.7.1/CHRONO-ECHO-v0.7.1-Win64.zip) · [本版说明](docs/V071.md)
+
+完整解压后运行 CHRONO-ECHO.exe。玩家只需下载这一个文件。GitHub 的 Source code 和 Code → Download ZIP 是开发用源码，不含可执行程序。Unity 工程位于 ChronoEchoUnity，获取当前开发版本可使用浅克隆。
+
+~~~sh
+git clone --depth 1 --branch codex/v0.7.1 https://github.com/misaka-15476/project_by_ai.git
+~~~
+
+## 早期网页版
+
 **赛博水墨 2D 动作平台闯关 · 专为实习面试宣讲打造**
 
 零黑盒引擎自研（纯 TypeScript + Canvas 2D + Web Audio API），融合 *Celeste* 级的平台移动手感、*Katana ZERO* 式的弹反顿帧反馈，以及核心机制 **Chrono-Echo（时序残影）**——将你过去的操作录制为可协作的紫电残影，实现踩影二段跳、踩压机关门与双人夹击破盾。

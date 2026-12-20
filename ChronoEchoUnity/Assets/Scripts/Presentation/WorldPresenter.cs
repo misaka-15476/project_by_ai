@@ -323,10 +323,35 @@ namespace ChronoEcho.Presentation
                 _partnerRenderer.transform.position = AlignFeet(_partnerRenderer,pos,partner.H,partner.Grounded,_partnerMotion.Index);
             }
             else _partnerMotion = default;
+            ReflectHall(view.Level.Id=="mirror",levelHeightPx);
             RenderEnemies(view.Enemies, t, levelHeightPx);
             RenderBoss(view.Boss, t, levelHeightPx);
             RenderBullets(view.Bullets, t, levelHeightPx);
             RenderXRayOverlay(view, t, levelHeightPx);
+        }
+
+        private readonly List<SpriteRenderer> _reflections=new List<SpriteRenderer>();
+        private void ReflectHall(bool active,float height)
+        {
+            if(!active)
+            {
+                foreach(var piece in _reflections) piece.enabled=false;
+                return;
+            }
+            void Reflect(int index,SpriteRenderer actor)
+            {
+                var glass=GetOrAddRenderer(_reflections,index,"CopperMirror",_actorsRoot,"Player",1);
+                glass.enabled=actor.enabled && actor.gameObject.activeSelf;
+                if(!glass.enabled) return;
+                glass.sprite=actor.sprite;
+                var position=actor.transform.position;
+                position.y=2*(height/32f-12)-position.y;
+                glass.transform.position=position;
+                var scale=actor.transform.localScale;
+                glass.transform.localScale=new Vector3(scale.x,-scale.y,1);
+                glass.color=new Color(.95f,.76f,.58f,.48f);
+            }
+            Reflect(0,_playerRenderer); Reflect(1,_echoRenderer); Reflect(2,_partnerRenderer);
         }
 
         private void EnsureTilemapBuilt(LevelData level, float levelHeightPx)

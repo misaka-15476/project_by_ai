@@ -3,3 +3,8 @@
 *.png binary
 *.jpeg binary
 *.jpg binary
+
+# Keep production originals in Git, omit duplicates from source archives.
+/art_raw export-ignore
+/audio_raw export-ignore
+/docs/playtest/**/*.png export-ignore

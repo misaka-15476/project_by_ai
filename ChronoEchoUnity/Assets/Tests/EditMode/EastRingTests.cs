@@ -5,6 +5,11 @@ namespace ChronoEcho.Tests
 {
     public class EastRingTests
     {
+        [TestCase(0,1,100,22)]
+        [TestCase(2,0,96,20)]
+        [TestCase(3,0,98,20)]
+        [TestCase(3,1,98,18)]
+        [TestCase(4,1,88,18)]
         [TestCase(0,0,96,20)]
         [TestCase(1,0,98,20)]
         [TestCase(1,1,92,22)]

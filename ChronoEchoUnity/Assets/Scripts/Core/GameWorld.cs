@@ -153,7 +153,7 @@ namespace ChronoEcho.Core
         public static bool InsideJammer(float dx, float dy) => dx*dx + dy*dy < JamRadius*JamRadius;
 
         private bool HasRelaySupport(EnemyEntity enemy) =>
-            enemy.Alive && enemy.Id == "forge-guard" && _supportTicks > 0 &&
+            enemy.Alive && (enemy.Id == "forge-guard" || (Level.Id=="casting" && enemy.Id=="dojo-hammer")) && _supportTicks > 0 &&
             Enemies.Exists(e => e.Id == "relay" && e.Alive);
         private bool _bossFromEcho;
         private ChronoEchoSystem? _attackingEcho;

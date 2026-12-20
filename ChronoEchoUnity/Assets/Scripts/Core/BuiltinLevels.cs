@@ -54,7 +54,7 @@ namespace ChronoEcho.Core
         public int Found => System.Convert.ToString(Memories,2).Replace("0","").Length;
         public static readonly string[] Areas = { "Dawn","Archive","Foundry","Rift","Sanctum" };
         public static readonly string[] Routes = { "canal","roofs","stacks","pendulums","casting","knight","shards","mirror","stairs","vestry" };
-        private static readonly int[] CacheColumns = {21,72,87,30,65,7,96,74,27,91};
+        private static readonly int[] CacheColumns = {21,72,87,30,65,7,86,74,27,26};
         private static readonly int[] CacheFloors = {7,5,7,5,7,9,5,7,5,7};
         public static GridPos CacheAnchor(int route) => new GridPos(CacheColumns[route],CacheFloors[route]-2);
         public static int Zone(string id)
@@ -669,18 +669,18 @@ namespace ChronoEcho.Core
             };
             Tip(start,clues[n]+" · 斩开封板");
             int[][] hazards = {
-                new[]{10,32,61,85}, new[]{9,22,40,59,81,99},
+                new[]{10,32,61,85}, new[]{9,22,40,59,81},
                 new[]{10,30,60,87}, new[]{12,28,63},
-                new[]{10,33,56,79,100}, Array.Empty<int>(),
-                new[]{8,21,35,49,63,76,90,104}, new[]{11,31,61,83,103},
-                new[]{9,27,48,62}, new[]{11,32,59,93}
+                new[]{10,33,56,79}, Array.Empty<int>(),
+                new[]{8,21,35,49,63,76}, new[]{11,31,61,83},
+                new[]{9,27,48,62}, new[]{11,32,59}
             };
             foreach(int x in hazards[n]) Line(x,11,n==6?4:3,TileType.Spike);
             // Each high route skips a different hazard or offers a firing position.
             int[][] spans = {
-                new[]{26,56,79},new[]{14,34,91},new[]{8,56},new[]{57,75},
-                new[]{20,39,85},Array.Empty<int>(),new[]{9,32,54},
-                new[]{17,56,90},new[]{34,59,77},new[]{16,54,72}
+                new[]{26,56,79},new[]{14,34,54},new[]{8,56},new[]{57,75},
+                new[]{20,39,73},Array.Empty<int>(),new[]{9,32,54},
+                new[]{17,56,80},new[]{34,59,77},new[]{12,54,70}
             };
             foreach(int x in spans[n])
             {
@@ -707,7 +707,7 @@ namespace ChronoEcho.Core
             if(n==6 || n==7) Unit("dojo-drone",EnemyKind.Turret,68,8);
             if(n!=0 && n!=3)
             {
-                int perch = n==2 || n==9 ? 69 : n==6 ? 77 : n==8 ? 88 : 92;
+                int perch = n==2 || n==9 ? 69 : n==6 ? 77 : n==8 ? 88 : n==4 ? 87 : n==1 ? 79 : 92;
                 Line(perch-2,7,5,TileType.OneWay);
                 Unit("watch",EnemyKind.Turret,perch,6);
             }
@@ -718,7 +718,7 @@ namespace ChronoEcho.Core
             }
             if (n == 7 || n == 9)
             {
-                int guard = n == 7 ? 77 : 82;
+                int guard = n == 7 ? 77 : 75;
                 Tip(guard-11,"中继灯保护突袭者 · 绕后拆灯或用蓄力破防");
                 Unit("forge-guard",EnemyKind.Stalker,guard,11);
                 Unit("relay",EnemyKind.Turret,guard+4,9);
@@ -728,10 +728,10 @@ namespace ChronoEcho.Core
                 Tip(56,"重锤与横扫交替 · 看准朝向绕背");
                 Unit("dojo-drone",EnemyKind.Turret,76,8);
             }
-            if(n==9) { Unit("bell",EnemyKind.Turret,77,11); Tip(64,"对准来弹挥刀 · 反射钟环"); }
-            if(n==0 || n==2 || n==3 || n==8)
+            if(n==9) { Unit("bell",EnemyKind.Turret,67,11); Tip(64,"对准来弹挥刀 · 反射钟环"); }
             {
-                int width=n==2?98:n==3?92:96, height=n==0||n==2?20:22;
+                int width=new[]{96,100,98,92,96,36,98,98,96,88}[n];
+                int height=new[]{20,22,20,22,20,14,20,18,22,18}[n];
                 var shell=CreateBlankEditableLevel(width);
                 var grid=new int[width*height];
                 for(int y=0;y<12;y++) Array.Copy(m.Grid,y*m.Width,grid,y*width,width-1);
@@ -752,6 +752,54 @@ namespace ChronoEcho.Core
                         Line(end-4,y,4,TileType.OneWay);
                     }
                     Tip(x,"↓ + 跳 下穿检修层 · 两端可逐层返回");
+                }
+                if(n==1)
+                {
+                    // A broken ridge with a lower rain gutter and a stepped zipline launch.
+                    Gallery(23,39);
+                    for(int i=0;i<4;i++) Line(23+4*i,10-2*i,6,TileType.OneWay);
+                    for(int i=0;i<3;i++) Line(80+5*i,10-2*i,7,TileType.OneWay);
+                    Line(94,6,4,TileType.OneWay);
+                    m.Goal=new GridPos(96,5);
+                    Tip(78,"沿斜屋脊连跳 · 在最高处搭上滑索");
+                }
+                if(n==4)
+                {
+                    Gallery(17,45); Gallery(59,83);
+                    for(int x=22;x<42;x+=7) Line(x,15,5,TileType.OneWay);
+                    for(int x=64;x<80;x+=6) Line(x,15,4,TileType.OneWay);
+                    Unit("relay",EnemyKind.Turret,74,9);
+                    Tip(58,"下穿吊台绕过重锤 · 先拆琥珀中继灯");
+                }
+                if(n==6)
+                {
+                    Line(3,9,8,TileType.OneWay);
+                    Gallery(55,81);
+                    Line(59,12,17,TileType.Empty);
+                    Line(62,15,11,TileType.OneWay);
+                    Line(65,9,7,TileType.OneWay);
+                    Tip(56,"下方断轨可避炮火 · 沿右侧残轨攀回站台");
+                }
+                if(n==7)
+                {
+                    Gallery(15,33); Gallery(65,83);
+                    for(int i=0;i<3;i++)
+                    {
+                        Line(15+4*i,10-2*i,5,TileType.OneWay);
+                        Line(78-4*i,10-2*i,5,TileType.OneWay);
+                    }
+                    Line(87,12,4,TileType.Empty);
+                    Gallery(86,93);
+                    Line(87,12,4,TileType.Empty);
+                    Tip(84,"镜面尽头 · 冲刺越过断桥");
+                }
+                if(n==9)
+                {
+                    Gallery(12,34);
+                    Line(18,14,10,TileType.OneWay);
+                    Line(56,9,7,TileType.OneWay);
+                    Line(61,7,8,TileType.OneWay);
+                    Tip(80,"四区回流已接通 · 穿过铜门进入圣堂");
                 }
                 if(n==0) { Gallery(15,30); Unit("sluice-guard",EnemyKind.Shield,25,17); Unit("sluice-watch",EnemyKind.Turret,28,15); }
                 if(n==2) { Gallery(16,29); Gallery(58,79); Unit("reader",EnemyKind.Shield,21,17); Unit("scribe",EnemyKind.Shield,66,17); }

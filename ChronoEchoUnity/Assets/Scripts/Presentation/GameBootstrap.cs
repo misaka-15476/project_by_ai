@@ -344,7 +344,7 @@ namespace ChronoEcho.Presentation
 
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
             bool checkpointRetry = _retry;
-            EngineTickResult tickRes = _engine.Tick(dt, ConsumeInputForTick);
+            EngineTickResult tickRes = _routeCheck ? _engine.Tick(.05,RouteInput) : _engine.Tick(dt, ConsumeInputForTick);
             _lastAlpha = tickRes.Alpha;
             SyncRing();
             bool wasDead = _currentView.Player != null && !_currentView.Player.Alive;
@@ -384,7 +384,7 @@ namespace ChronoEcho.Presentation
                         FireStory(StorySignal.Pickup);
                         SaveChapter();
                     }
-                    PlayerPrefs.SetInt(MemoryKey, PlayerPrefs.GetInt(MemoryKey,0) | (1<<memory));
+                    if (!_routeCheck) PlayerPrefs.SetInt(MemoryKey, PlayerPrefs.GetInt(MemoryKey,0) | (1<<memory));
                     PlayerPrefs.Save();
                     _notice = "记忆入藏 · " + (memory==Records.Length-1 && !ChapterRun.ArchiveComplete(PlayerPrefs.GetInt(MemoryKey,0))
                         ? "残缺的末页" : Records[memory].Split('｜')[0]);

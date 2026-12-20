@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.IO;
 using System.Collections.Generic;
 using ChronoEcho.Core;
 using UnityEngine;
@@ -15,9 +16,83 @@ namespace ChronoEcho.Presentation
             public void SetItem(string key,string value)=>data[key]=value;
         }
 
+        private bool _routeCheck;
+        private int _step, _rooms;
+        private string[] _route;
+        private string _routeRoom;
+
+        // Consume one recorded input per physics step, including hitstop and respawns.
+        private InputFrame RouteInput(int tick)
+        {
+            var input=InputFrame.CreateEmpty(tick);
+            if(_routeRoom!=Room)
+            {
+                _step=0; _rooms++;
+                _routeRoom=Room;
+                string file=Room=="stage-1"?"route1":Room=="stage-2"?"route2":"route_"+Room;
+                _route=Room=="prologue-home"?Array.Empty<string>():
+                    File.ReadAllLines(Path.Combine(Application.dataPath,"Routes",file+".txt"));
+                Debug.Log($"Route {_rooms} {Room}");
+            }
+            if(++_step>Math.Max(3000,_route.Length+2400))
+            {
+                Debug.LogError($"Stalled {Room} at {_engine.GetWorld().Player.X}");
+                Application.Quit(2);
+                return input;
+            }
+            if(Room=="prologue-home"){input.MoveX=1;return input;}
+            if(Room=="stage-4" && Story.Read(EastRing.Boss)>0)
+            {
+                var p=_engine.GetWorld().Player;
+                float d=20*32-p.X-p.W/2;
+                input.MoveX=Story.Read(EastRing.Done)>0?1:Math.Sign(d);
+                input.SlashPressed=Math.Abs(d)<40 && _step%24==0;
+                return input;
+            }
+            if(_step>_route.Length) return input;
+            var data=_route[_step-1].Split(',');
+            input.MoveX=int.Parse(data[0]); input.MoveY=int.Parse(data[1]);
+            input.JumpHeld=true;
+            input.JumpPressed=data[2]=="1"; input.DashPressed=data[3]=="1";
+            input.SlashPressed=data[4]=="1"; input.EchoPressed=data[5]=="1";
+            input.Freeze=data.Length>6 && data[6]=="1";
+            input.AttackHeld=data.Length>7 && data[7]=="1";
+            return input;
+        }
+
+        private IEnumerator RunChapter()
+        {
+            Application.runInBackground=true;
+            _store=new CampaignStore(new TestSlot(),s=>JsonUtility.ToJson(s),s=>JsonUtility.FromJson<CampaignSave>(s));
+            _selectedChallenge=ChallengeModifier.Standard;
+            _routeCheck=true;
+            CreateCampaign();
+            float deadline=Time.realtimeSinceStartup+300;
+            while(!_save.Current.Finished && Time.realtimeSinceStartup<deadline)
+            {
+                if(_talk==Letter) { _talk=null; Debug.Log("Letter received"); }
+                if(_step>=200 && _step<206 && _routeRoom==Room)
+                    ScreenCapture.CaptureScreenshot("run-"+Room+".png");
+                yield return null;
+            }
+            yield return new WaitForSecondsRealtime(.3f);
+            ScreenCapture.CaptureScreenshot("summary.png");
+            yield return new WaitForSecondsRealtime(.5f);
+            bool ok=_rooms==20 && _currentView.Cleared && _save.Current.Finished &&
+                _store.Load(_slot,out var file)==SlotStatus.Ready && file.Current.Finished &&
+                file.Current.Story.Read(EastRing.Done)==1;
+            Debug.Log($"Campaign completed={ok} rooms={_rooms} deaths={_chapter.Deaths+_currentView.DeathCount}");
+            Application.Quit(ok?0:2);
+        }
+
         // Standalone rendering and save round-trip check. Never use the player's slots.
         private IEnumerator Start()
         {
+            if(Array.IndexOf(Environment.GetCommandLineArgs(),"-checkChapter")>=0 && Directory.Exists(Path.Combine(Application.dataPath,"Routes")))
+            {
+                yield return RunChapter();
+                yield break;
+            }
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"-checkEastRing")<0) yield break;
             _store=new CampaignStore(new TestSlot(),s=>JsonUtility.ToJson(s),s=>JsonUtility.FromJson<CampaignSave>(s));
             Application.runInBackground=true;

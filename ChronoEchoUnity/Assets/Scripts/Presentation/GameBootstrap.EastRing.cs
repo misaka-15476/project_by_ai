@@ -129,7 +129,7 @@ namespace ChronoEcho.Presentation
         {
             int z=_chapter.Index;
             float t=Mathf.SmoothStep(0,1,_transit/1.25f);
-            float x=(_currentView.Player.X+_currentView.Player.W*.5f)/32, y=12;
+            float x=(_currentView.Player.X+_currentView.Player.W*.5f)/32, y=_currentView.Level.Goal.Ty+1;
             switch(z)
             {
                 case 0: x+=3*t; y+=3*t-1; break;
@@ -250,7 +250,7 @@ namespace ChronoEcho.Presentation
                 else GUI.Label(new Rect(20,185,600,30),"旧锁已解除 · 到大厅中央按 Enter 或挥刀校准",_headerStyle);
             }
             if(_chapter.Extension==2 && _chapter.Index<4)
-                Stamp(Devices[_chapter.Index],_currentView.Level.Goal.Tx,12,3,3);
+                Stamp(Devices[_chapter.Index],_currentView.Level.Goal.Tx,_currentView.Level.Goal.Ty+1,3,3);
             if(_chapter.Index<4 && Room!="prologue-home")
             {
                 int pressure=Story.Read(EastRing.Grid(_chapter.Index));
@@ -260,7 +260,18 @@ namespace ChronoEcho.Presentation
                 for(int i=tile-5;i<=tile+5;i++) Stamp(pressure==0?"PipeOff":"PipeOn",i*4,2,4,1.9f);
                 GUI.color=tint;
             }
-            if(Room=="mirror") Stamp("Dam",99,7,8,4);
+            if(Room=="roofs")
+            {
+                Stamp("Xiaozhou",31,6,1.5f,1.5f);
+                if(Mathf.Abs(_currentView.Player.X/32-31)<5)
+                    GUI.Label(new Rect(20,186,520,32),"陆小舟  ·  看见穹顶了吗？顺滑索下去就是档案馆。",_headerStyle);
+            }
+            if(Room=="shards") Stamp("Dam",90,6,8,4);
+            if(Room=="vestry")
+            {
+                Stamp("Gate",84,12,3,3);
+                for(int i=0;i<4;i++) Stamp(Story.Read(EastRing.Grid(i))==2?"PipeOn":"PipeOff",79+i*2,7,2,1);
+            }
             var near=NearbyContact();
             if(near!=null) GUI.Label(new Rect(20,153,520,30),"Enter / L3   ·   "+(near==Socket?"校准主轴":"调查 / 交谈"),_headerStyle);
             if(Room=="prologue-home") GUI.Label(new Rect(20,115,600,28),"东渠阁楼   ·   99℃     调查药锅与病榻，向右出门",_headerStyle);
