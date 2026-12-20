@@ -44,6 +44,8 @@ namespace ChronoEcho.Core
         private readonly float[] _bufVx = new float[GameConstants.EchoMaxFrames];
         private readonly float[] _bufVy = new float[GameConstants.EchoMaxFrames];
         private readonly sbyte[] _bufFacing = new sbyte[GameConstants.EchoMaxFrames];
+        private readonly bool[] _bufGrounded = new bool[GameConstants.EchoMaxFrames];
+        private bool _grounded;
         private readonly byte[] _bufAnim = new byte[GameConstants.EchoMaxFrames];
         private readonly StrikeKind[] _strikes = new StrikeKind[GameConstants.EchoMaxFrames];
         public StrikeKind Strike { get; private set; }
@@ -174,6 +176,7 @@ namespace ChronoEcho.Core
             _bufVx[idx] = player.Vx;
             _bufVy[idx] = player.Vy;
             _bufFacing[idx] = (sbyte)(player.Facing < 0 ? -1 : 1);
+            _bufGrounded[idx] = player.Grounded;
             _bufAnim[idx] = EncodeAnim(player.Anim);
             _strikes[idx] = player.Strike;
             _bufSlashActive[idx] = (byte)(player.CanCounterLance ? 2 : player.SlashTicks > 0 ? 1 : 0);
@@ -421,6 +424,7 @@ namespace ChronoEcho.Core
                 W = W,
                 H = H,
                 Facing = Facing,
+                Grounded = State == EchoState.Active && _grounded,
                 Anim = Anim,
                 SlashActive = State == EchoState.Active && SlashActive,
                 Strike = SlashActive ? Strike : StrikeKind.None,
@@ -478,6 +482,7 @@ namespace ChronoEcho.Core
             Vx = _bufVx[idx];
             Vy = _bufVy[idx];
             Facing = _bufFacing[idx] < 0 ? -1 : 1;
+            _grounded = _bufGrounded[idx];
             Anim = DecodeAnim(_bufAnim[idx]);
             SlashActive = _bufSlashActive[idx] != 0;
             CanCounterLance = _bufSlashActive[idx] == 2;

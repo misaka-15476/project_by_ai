@@ -115,6 +115,8 @@ namespace ChronoEcho.Editor
                 scenes = new[] { ScenePath },
                 locationPathName = exePath,
                 target = BuildTarget.StandaloneWindows64,
+                extraScriptingDefines = System.Environment.GetEnvironmentVariable("CHRONO_V052_TEST") == "1"
+                    ? new[] { "CE_V052_TEST" } : System.Array.Empty<string>(),
                 options = BuildOptions.None
             };
 

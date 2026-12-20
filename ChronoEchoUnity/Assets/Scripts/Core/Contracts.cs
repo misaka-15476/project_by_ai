@@ -493,6 +493,7 @@ namespace ChronoEcho.Core
 
     public class EchoView
     {
+        public bool Grounded;
         public bool Active;
         public float X;
         public float Y;
@@ -516,6 +517,7 @@ namespace ChronoEcho.Core
 
     public class EnemyView
     {
+        public bool Reinforced;
         public bool Sweeping;
         public int Poise;
         public string Id = string.Empty;
@@ -668,6 +670,7 @@ namespace ChronoEcho.Core
         public bool Cleared;
         public RankGrade Rank;
         public Vec2 SpawnWorld;
+        public bool GoalReady;
         public Vec2 GoalWorld;
     }
 

@@ -104,6 +104,8 @@ namespace ChronoEcho.Presentation
         private readonly SpriteRenderer[] _parts = new SpriteRenderer[9];
         private SpriteRenderer _bossShieldRenderer;
         private LineRenderer _bossLanceLine;
+        private readonly List<LineRenderer> _jamFields = new List<LineRenderer>();
+        private LineRenderer _relayLink;
         private SpriteRenderer _charge;
         public bool ReduceFlash { get; set; }
 
@@ -243,6 +245,10 @@ namespace ChronoEcho.Presentation
             _bossShieldRenderer.gameObject.SetActive(false);
             _bossLanceLine = CreateLineObject("BossLanceTelegraph", _vfxRoot, "VFX", 25, 0.08f, 0.03f, ProceduralPixelArtFactory.HostileVermilion, ProceduralPixelArtFactory.AmberWarn);
             _charge = CreateSpriteObject("LanceCharge", _vfxRoot, "VFX", 24, Art02.Get("Boss_VFX_0_0"));
+            _relayLink = CreateLineObject("RelayLink", _vfxRoot, "VFX", 13, .06f, .035f,
+                ProceduralPixelArtFactory.AmberWarn, ProceduralPixelArtFactory.AmberWarn);
+            _relayLink.positionCount = 2;
+            _relayLink.gameObject.SetActive(false);
             _bossLanceLine.positionCount = 2;
             _charge.gameObject.SetActive(false);
             _bossLanceLine.gameObject.SetActive(false);
@@ -253,7 +259,7 @@ namespace ChronoEcho.Presentation
         public void ResetVisuals()
         {
             EnsureInitialized();
-            _playerMotion = _echoMotion = default;
+            _playerMotion = _echoMotion = _partnerMotion = default;
             _finishUntil = 0;
             _cacheOpenTime = -1f;
             _wasCacheOpen = false;
@@ -298,8 +304,11 @@ namespace ChronoEcho.Presentation
                 _partnerMotion.Advance(partner.Anim, safeDt);
                 _partnerRenderer.sprite = partner.SlashActive ? CombatPose(partner.Strike, Mathf.Min(5,_partnerMotion.SlashFrame)) : Animations.Hero(_partnerMotion,true);
                 _partnerRenderer.color = new Color(.65f,.86f,1,.8f);
-                _partnerRenderer.transform.position = SimRectToUnityCenter(partner.X, partner.Y, partner.W, partner.H, levelHeightPx);
+                Vector3 pos = SimRectToUnityCenter(Mathf.Lerp(partner.PrevX,partner.X,t),
+                    Mathf.Lerp(partner.PrevY,partner.Y,t),partner.W,partner.H,levelHeightPx);
                 _partnerRenderer.transform.localScale = new Vector3(partner.Facing,1,1);
+                if (partner.SlashActive) Fit(_partnerRenderer, partner.Facing * 1.22f, 1.4f);
+                _partnerRenderer.transform.position = AlignFeet(_partnerRenderer,pos,partner.H,partner.Grounded,_partnerMotion.Index);
             }
             else _partnerMotion = default;
             RenderEnemies(view.Enemies, t, levelHeightPx);
@@ -515,17 +524,7 @@ namespace ChronoEcho.Presentation
                 _memoryGearRenderer.gameObject.SetActive(false);
             }
 
-            // Exit Portal (sealed when Boss or arena mini-boss is alive)
-            bool sealedByBoss = view.Boss != null && view.Boss.Alive;
-            if (view.Level.Id == "forge" || view.Level.Id == "knight")
-                foreach (var unit in view.Enemies) sealedByBoss |= unit.Alive;
-            int trial = view.Level.Chapter ? Array.IndexOf(ChapterRun.Trials,view.Level.Id) : -1;
-            if (trial >= 0)
-            {
-                int alive = 0;
-                foreach (var foe in view.Enemies) if (foe.Alive) alive++;
-                sealedByBoss = !ChapterRun.TrialReady(trial,view.EchoBounceCount,view.ParryCount,alive);
-            }
+            bool sealedByBoss = !view.GoalReady;
             _goalRenderer.gameObject.SetActive(true);
             _goalRenderer.sprite = Animations.Prop(3, sealedByBoss ? 0 : (int)(_visualTime * 9f) % 6,
                 sealedByBoss ? _art.GoalSealed : _art.GoalOpen);
@@ -537,6 +536,15 @@ namespace ChronoEcho.Presentation
                 _goalRenderer.sprite = Art02.Get($"Chapter_Gate_{(sealedByBoss ? 0 : 2)}_{(int)(_visualTime*9)%6}");
                 Fit(_goalRenderer,1.65f,1.65f);
             }
+        }
+
+        private Vector3 AlignFeet(SpriteRenderer actor, Vector3 center, float height, bool grounded, int frameIndex)
+        {
+            if (!grounded || _art.IsOverride(actor.sprite)) return center;
+            var frame = actor.sprite;
+            float sole = frame.rect.height == 252 ? 110f : frameIndex / 8 == 1 ? 112f : 115f;
+            float offset = sole * actor.transform.localScale.y / frame.pixelsPerUnit;
+            return center + Vector3.up * (offset - height / (2f*GameConstants.TileSize));
         }
 
         private void RenderPlayer(PlayerView p, float alpha, float dt, float levelHeightPx)
@@ -572,14 +580,8 @@ namespace ChronoEcho.Presentation
                 Fit(_playerRenderer, facing * 1.22f, 1.4f);
             }
             // Keep the sole on the collision plane even during landing squash.
-            if (p.Grounded && p.Alive && !_art.IsOverride(_playerRenderer.sprite))
-            {
-                var frame = _playerRenderer.sprite;
-                float sole = frame.rect.height == 252 ? 110f : _playerMotion.Index / 8 == 1 ? 112f : 115f;
-                float offset = sole * _playerRenderer.transform.localScale.y / frame.pixelsPerUnit;
-                center += Vector3.up * (offset - p.H / (2f*GameConstants.TileSize));
-                _playerRenderer.transform.position = center;
-            }
+            center = AlignFeet(_playerRenderer,center,p.H,p.Grounded && p.Alive,_playerMotion.Index);
+            _playerRenderer.transform.position = center;
             // Invuln blink & dash glow
             bool blinkOff = !ReduceFlash && p.InvulnTimer > 0f && (Mathf.FloorToInt(_visualTime * 24f) % 2 == 0);
             if (p.Dashing)
@@ -717,6 +719,8 @@ namespace ChronoEcho.Presentation
                 _echoRenderer.sprite = CombatPose(echo.Strike, Mathf.Min(5, _echoMotion.SlashFrame));
                 Fit(_echoRenderer, facing * 1.22f, 1.4f);
             }
+            center = AlignFeet(_echoRenderer,center,echo.H,echo.Grounded,_echoMotion.Index);
+            _echoRenderer.transform.position = center;
             float shimmer = 0.72f + Mathf.Sin(_visualTime * 18f) * 0.14f;
             _echoRenderer.color = new Color(0.82f, 0.42f, 1f, shimmer);
             _scan.transform.localPosition = new Vector3(0f, Mathf.Repeat(_visualTime * 1.8f, 1f) - 0.5f, 0f);
@@ -740,9 +744,37 @@ namespace ChronoEcho.Presentation
             }
         }
 
+        private void ShowJamField(int index, Vector3 center, float progress)
+        {
+            if (index == _jamFields.Count)
+            {
+                var color = ProceduralPixelArtFactory.EchoViolet;
+                var ring = CreateLineObject("JamField", _vfxRoot, "VFX", 12, .04f, .04f, color, color);
+                ring.loop = true;
+                ring.useWorldSpace = false;
+                ring.positionCount = 64;
+                for (int k=0; k<64; k++)
+                {
+                    float angle = k * Mathf.PI / 32;
+                    ring.SetPosition(k, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0) *
+                        (GameWorld.JamRadius / GameConstants.TileSize));
+                }
+                _jamFields.Add(ring);
+            }
+            var field = _jamFields[index];
+            field.gameObject.SetActive(true);
+            field.transform.position = center;
+            field.widthMultiplier = 1f + progress;
+            Color tint = ProceduralPixelArtFactory.EchoViolet;
+            tint.a = .35f + progress * .5f;
+            field.startColor = field.endColor = tint;
+        }
+
         private void RenderEnemies(IReadOnlyList<EnemyView> enemies, float alpha, float levelHeightPx)
         {
             int count = enemies != null ? enemies.Count : 0;
+            int jamCount = 0;
+            Vector3? relay = null, guard = null;
             for (int i = 0; i < count; i++)
             {
                 EnemyView e = enemies[i];
@@ -781,6 +813,11 @@ namespace ChronoEcho.Presentation
                 sr.sprite = Animations.Enemy(e, age);
                 sr.transform.position = center;
                 sr.transform.localScale = new Vector3(facing, 1f, 1f);
+
+                if (lockOn && e.Alive && !e.Stunned && e.Telegraph > 0)
+                    ShowJamField(jamCount++, center, e.Telegraph);
+                if (e.Reinforced) guard = center;
+                if (e.Alive && e.Id == "relay") relay = center;
 
                 if (e.Id == "dojo-dummy")
                 {
@@ -825,6 +862,13 @@ namespace ChronoEcho.Presentation
                     shieldSr.transform.localScale = new Vector3(facing, 0.85f, 1f);
                     shieldSr.color = ProceduralPixelArtFactory.HeroCyan;
                 }
+            }
+            HideTailLines(_jamFields, jamCount);
+            _relayLink.gameObject.SetActive(relay.HasValue && guard.HasValue);
+            if (relay.HasValue && guard.HasValue)
+            {
+                _relayLink.SetPosition(0,relay.Value);
+                _relayLink.SetPosition(1,guard.Value);
             }
             HideTail(_warnings,count);
             HideTail(_enemyRenderers, count);

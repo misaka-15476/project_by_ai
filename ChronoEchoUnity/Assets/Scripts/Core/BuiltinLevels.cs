@@ -25,6 +25,12 @@ namespace ChronoEcho.Core
             if (accept) Requests |= bit;
             return true;
         }
+        public static bool ArchiveComplete(int records)
+        {
+            int all = (1 << Routes.Length) - 1;
+            return (records & all) == all;
+        }
+
         public static readonly string[] RoomNames = { "暗渠泵站","雨幕屋脊","回声书库","双摆天井","浇铸吊台","摆锤骑士","碎星高架","镜背密道","长枪阶庭","钟鸣前厅" };
         public bool Trial;
         public int Seals;

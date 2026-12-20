@@ -107,11 +107,17 @@ namespace ChronoEcho.Presentation
             _audio.Muted = _saveData.Muted;
             _audio.Volume = _saveData.Volume;
             _audio.MusicLevel = PlayerPrefs.GetFloat("CE.Music", 0.46f);
-            for (int i = 0; i < _keys.Length; i++)
+            // Preserve valid swaps, repair duplicates and old bindings that shadow F/G/V.
+            var defaults = (Key[])_keys.Clone();
+            for (int i=0; i<_keys.Length; i++)
             {
-                int saved = PlayerPrefs.GetInt("CE.Key" + i, (int)_keys[i]);
-                if (Enum.IsDefined(typeof(Key), (Key)saved) && saved > 0) _keys[i] = (Key)saved;
+                Key saved = (Key)PlayerPrefs.GetInt("CE.Key"+i, (int)defaults[i]);
+                _keys[i] = Bindable(saved) && Array.IndexOf(_keys,saved,0,i)<0 ? saved : Key.None;
             }
+            for (int i=0; i<_keys.Length; i++)
+                if (_keys[i]==Key.None)
+                    foreach (var fallback in defaults)
+                        if (Array.IndexOf(_keys,fallback)<0) { _keys[i]=fallback; break; }
             _presenter.ReduceFlash = PlayerPrefs.GetInt("CE.Flash", 0) == 1;
             _hintsEnabled = PlayerPrefs.GetInt(HintKey, 1) != 0;
             _cameraRig.ShakeEnabled = PlayerPrefs.GetInt(ShakeKey, 1) != 0;
@@ -319,11 +325,18 @@ namespace ChronoEcho.Presentation
             PollGameplayInputs();
 
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
+            bool checkpointRetry = _retry;
             EngineTickResult tickRes = _engine.Tick(dt, ConsumeInputForTick);
             _lastAlpha = tickRes.Alpha;
             bool wasDead = _currentView.Player != null && !_currentView.Player.Alive;
             _currentView = _engine.GetWorldView();
-            if (wasDead && _currentView.Player.Alive) _audio.PlayRespawn();
+            if ((wasDead && _currentView.Player.Alive) || (checkpointRetry && !_retry))
+            {
+                _cameraRig.SnapTo(_currentView);
+                _presenter.ResetVisuals();
+                _audio.PlayRespawn();
+                _noticeUntil = _strikeUntil = 0;
+            }
             _audio.UpdateMusic(_currentView);
 
             if (tickRes.Events != null && tickRes.Events.Count > 0)
@@ -343,7 +356,8 @@ namespace ChronoEcho.Presentation
                     _loggedMemory = true;
                     PlayerPrefs.SetInt(MemoryKey, PlayerPrefs.GetInt(MemoryKey,0) | (1<<memory));
                     PlayerPrefs.Save();
-                    _notice = "记忆入藏 · " + Records[memory].Split('｜')[0];
+                    _notice = "记忆入藏 · " + (memory==Records.Length-1 && !ChapterRun.ArchiveComplete(PlayerPrefs.GetInt(MemoryKey,0))
+                        ? "残缺的末页" : Records[memory].Split('｜')[0]);
                     _noticeUntil = _currentView.Tick + 240;
                 }
             }
@@ -490,7 +504,8 @@ namespace ChronoEcho.Presentation
                     return;
                 }
             }
-            if (_chapter != null && _currentView.Mode == GameMode.Playing && KeyDown(Key.G))
+            if (_chapter != null && _currentView.Mode == GameMode.Playing && _currentView.Player.Alive &&
+                (KeyDown(Key.G) || Gamepad.current?.rightStickButton.wasPressedThisFrame == true))
             {
                 if (_chapter.Trial && _chapter.LeaveTrial())
                 {
@@ -650,6 +665,10 @@ namespace ChronoEcho.Presentation
             _audio.StopVoices();
         }
 
+        private static bool Bindable(Key k) =>
+            k == Key.Space || k == Key.LeftShift ||
+            ((int)k >= (int)Key.A && (int)k <= (int)Key.Z && !"WASDZKLXCUQMRPFGV".Contains(k.ToString()));
+
         private void CaptureBinding()
         {
             var kb = Keyboard.current;
@@ -657,8 +676,7 @@ namespace ChronoEcho.Presentation
             foreach (var key in kb.allKeys)
             {
                 var k = key.keyCode;
-                if (k == Key.Space || k == Key.LeftShift ||
-                    ((int)k >= (int)Key.A && (int)k <= (int)Key.Z && !"WASDZKLXCUQMRP".Contains(k.ToString())))
+                if (Bindable(k))
                 {
                     if (!KeyDown(k)) continue;
                     if (Array.IndexOf(_keys, k) < 0)
@@ -798,7 +816,8 @@ namespace ChronoEcho.Presentation
             for(int i=2*_page;i<2*_page+2;i++)
             {
                 bool unlocked = (records & (1<<i))!=0;
-                string[] item = Records[i].Split('｜');
+                bool partial = i==Records.Length-1 && !ChapterRun.ArchiveComplete(records);
+                string[] item = partial ? new[] { "残缺的末页", "集齐十枚记忆齿轮后可阅读完整记录。" } : Records[i].Split('｜');
                 GUILayout.Label($"记录 {i+1:00}   "+(unlocked?item[0]:"尚未找回"),_headerStyle);
                 GUILayout.Label(unlocked?item[1]:"在本区上层寻找封板，击碎后靠近宝匣。",new GUIStyle(_labelStyle){wordWrap=true},GUILayout.Width(686),GUILayout.Height(54));
             }
@@ -824,7 +843,11 @@ namespace ChronoEcho.Presentation
             GUILayout.EndHorizontal();
         }
 
+#if CE_V052_TEST
+        private const string ChapterKey = "CE.v052.test.chapter";
+#else
         private const string ChapterKey = "CE.v04.chapter";
+#endif
         private float _arrival;
         private float _passageEnd;
         private LevelData _passage;
@@ -1262,8 +1285,8 @@ namespace ChronoEcho.Presentation
                 GameEventType.Execute => "处决",
                 GameEventType.PoiseBreak => "失衡 · 蓄力处决",
                 GameEventType.HammerWarn => "重锤蓄力 · 跳起或冲刺",
-                GameEventType.JamLock => "干扰锁定 · 拉开距离",
-                GameEventType.ShieldBlock => "正面被挡 · 反射炮弹或用残影夹击",
+                GameEventType.JamLock => "干扰蓄力 · 离开紫圈或精准闪避",
+                GameEventType.ShieldBlock => _currentView.Level.Id=="knight" ? "重甲格挡 · 蓄力重击或绕背" : "正面被挡 · 反射炮弹或绕背",
                 GameEventType.ShieldBreak => "护盾破碎 · 追击！",
                 GameEventType.BossPhase2 => "第二阶段 · 留意五发齐射",
                 GameEventType.BossStagger => "首领失衡 · 趁现在进攻",
@@ -1334,6 +1357,7 @@ namespace ChronoEcho.Presentation
                 echo = $"残影{phase}  ·  剩余 {left:F1}s";
                 ratio = 1f - e.Progress;
             }
+            if (p.JamTicks > 0 && !e.Active) echo = "干扰中  ·  V 仍可清除";
             GUI.Label(new Rect(430, 4, 224, 26), echo, _headerStyle);
             GUI.DrawTexture(new Rect(432, 32, 178, 7), Art02.Tex("HUD_2_1"));
             if (_currentView.Level.Chapter || _currentView.Level.Id == "dojo")
@@ -1341,7 +1365,7 @@ namespace ChronoEcho.Presentation
             int charge = _currentView.Energy / 6;
             bool frozen = _currentView.FreezeTicks > 0;
             GUI.DrawTexture(new Rect(16,48,24,24), Art02.Tex(_currentView.Partner != null ? "Chrono_Status_0_5" : "Chrono_Status_0_2"));
-            GUI.Label(new Rect(44,46,310,28), (frozen ? $"冻结 {_currentView.FreezeTicks/120f:F1}s" : $"F 冻结 {charge}%") +
+            GUI.Label(new Rect(44,46,310,28), (p.JamTicks > 0 ? "冻结与录制受阻" : frozen ? $"冻结 {_currentView.FreezeTicks/120f:F1}s" : $"F 冻结 {charge}%") +
                 (_currentView.Partner != null ? "  双影 · V 清除" : ""), _labelStyle);
             if (_chapter != null)
             {
@@ -1365,10 +1389,10 @@ namespace ChronoEcho.Presentation
             {
                 string progress = trialId==3 ? $"  {_currentView.EchoBounceCount}/2" :
                     trialId==4 ? $"  {_currentView.ParryCount}/3" : "";
-                GUI.Label(new Rect(20,126,670,30),ChapterRun.TrialRules[trialId]+progress+(_chapter!=null?"    G 离开试炼":""),_headerStyle);
+                GUI.Label(new Rect(20,126,670,30),ChapterRun.TrialRules[trialId]+progress+(_chapter!=null?"    G / R3 离开试炼":""),_headerStyle);
             }
             else if (_chapter != null && _chapter.Extension == 2)
-                GUI.Label(new Rect(20,126,510,30),_enterTrial?"出口通往试炼 · G 取消":"G 选择支线 · "+ChapterRun.TrialNames[_chapter.Index],_labelStyle);
+                GUI.Label(new Rect(20,126,510,30),_enterTrial?"出口通往试炼 · G / R3 取消":"G / R3 选择支线 · "+ChapterRun.TrialNames[_chapter.Index],_labelStyle);
             if (_currentView.Level.Id=="knight" && _currentView.Enemies.Count>0)
             {
                 var knight = _currentView.Enemies[0];
@@ -1395,7 +1419,13 @@ namespace ChronoEcho.Presentation
                 _currentView.Level.Id == "stage-5" && p.X < 12 * GameConstants.TileSize)
                 tip = $"站定按 {_keys[3]}，稍等再按 {_keys[3]}，按 {_keys[0]} 落到残影头上";
             if (p.JamTicks > 0) tip = $"时序干扰  {p.JamTicks/120f:F1}s";
-            if (p.ChargeTicks >= 18) tip = p.ChargeTicks >= 60 ? "已蓄满 · 松开重击" : $"蓄力 {p.ChargeTicks * 100 / 60}%";
+            if (p.ChargeTicks >= 18)
+            {
+                GUI.DrawTexture(new Rect(284,40,108,5),_texBarTrack);
+                GUI.DrawTexture(new Rect(284,40,108*Mathf.Clamp01(p.ChargeTicks/60f),5),p.ChargeTicks>=60?_texAmber:_texCyan);
+                if (p.JamTicks==0 && _currentView.Tick>=_noticeUntil)
+                    tip = p.ChargeTicks >= 60 ? "已蓄满 · 松开重击" : $"蓄力 {p.ChargeTicks * 100 / 60}%";
+            }
             if (!string.IsNullOrEmpty(tip) && !_showXRay)
             {
                 GUI.DrawTexture(new Rect(width / 2 - 206, 62, 412, 38), Art02.Tex("UI_Panel_1_3"));
@@ -1511,7 +1541,7 @@ namespace ChronoEcho.Presentation
             for (int i = 0; i < 4; i++)
                 if (GUILayout.Button(_binding == i ? "按新键" : _actions[i] + " " + _keys[i], _buttonStyle, GUILayout.Height(27))) _binding = i;
             GUILayout.EndHorizontal();
-            GUILayout.Label("点击改键 · Esc 取消   /   手柄 A 跳 B 冲 X 斩 Y 残影", _monoStyle);
+            GUILayout.Label("下＋跳跃穿平台 · F/G/V 保留 · 手柄 A 跳 B 冲 X 斩 Y 残影", _monoStyle);
             if (GUILayout.Button(_presenter.ReduceFlash ? "减少闪光   开" : "减少闪光   关", _buttonStyle, GUILayout.Height(28)))
             {
                 _presenter.ReduceFlash = !_presenter.ReduceFlash;

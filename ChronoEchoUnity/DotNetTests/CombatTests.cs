@@ -286,6 +286,147 @@ namespace ChronoEcho.Tests
         }
 
         [Test]
+        public void ChainAcceptsPressSixTicksBeforeRecovery()
+        {
+            var w = Start();
+            Step(w,true);
+            for (int i=1;i<18;i++) Step(w);
+            Step(w,true);
+            for (int i=0;i<6;i++) Step(w);
+            Assert.That(w.Player.Strike,Is.EqualTo(StrikeKind.Second));
+            Assert.That(w.Player.NextSlashId,Is.EqualTo(2));
+        }
+
+        [TestCase(7,true)]
+        [TestCase(8,false)]
+        public void DashBufferHasFiniteLifetimeAndKeepsDirection(int cooldown, bool fires)
+        {
+            var w=Start();
+            w.Player.DashCooldownTicks=cooldown;
+            Step(w,y:-1,dash:true);
+            Assert.That(w.ToWorldView().Player.DashReady,Is.False);
+            for(int i=0;i<7;i++) Step(w);
+            Assert.That(w.Player.Dashing,Is.EqualTo(fires));
+            if(fires) Assert.That(w.Player.DashDirY,Is.EqualTo(-1));
+        }
+
+        [Test]
+        public void DashPressedJustBeforeLandingUsesRecoveredChargeOnce()
+        {
+            var w=new GameWorld(BuiltinLevels.CreateBlankEditableLevel());
+            w.Player.Reset(140,12*32-GameConstants.PlayerH-2);
+            w.Player.DashReady=false;
+            w.Player.Vy=350;
+            Step(w,dash:true);
+            Assert.That(w.Player.Grounded && !w.Player.Dashing,Is.True);
+            Step(w);
+            Assert.That(w.Player.Dashing,Is.True);
+            for(int i=0;i<35;i++) Step(w);
+            Assert.That(w.Player.Dashing,Is.False);
+        }
+
+        [Test]
+        public void CheckpointClearsBufferedDash()
+        {
+            var w=Start();
+            w.Player.DashCooldownTicks=4;
+            Step(w,dash:true);
+            w.RespawnAtCheckpoint();
+            for (int i=0;i<8;i++) Step(w);
+            Assert.That(w.Player.Dashing,Is.False);
+            Assert.That(w.ToWorldView().Player.DashReady,Is.True);
+        }
+
+        [Test]
+        public void PlungeLandsOnPlatformAndExplicitDropStopsAtNextPlatform()
+        {
+            var level=BuiltinLevels.CreateBlankEditableLevel();
+            foreach(int y in new[]{8,10}) level.Grid[y*level.Width+4]=(int)TileType.OneWay;
+            var w=new GameWorld(level);
+            w.Player.Reset(130,8*32-GameConstants.PlayerH-3);
+            w.Player.Vy=360;
+            Step(w,true,1);
+            Assert.That(w.Player.Grounded,Is.True);
+            Assert.That(w.Player.Y+w.Player.H,Is.EqualTo(256));
+            Step(w,y:1,jump:true);
+            Assert.That(w.Player.Grounded,Is.False);
+            for(int i=0;i<50;i++) Step(w,y:1);
+            Assert.That(w.Player.Grounded,Is.True);
+            Assert.That(w.Player.Y+w.Player.H,Is.EqualTo(320));
+        }
+
+        [Test]
+        public void DownJumpCannotDropThroughSolidPartOfMixedLedge()
+        {
+            var level=BuiltinLevels.CreateBlankEditableLevel();
+            level.Grid[8*level.Width+4]=(int)TileType.OneWay;
+            level.Grid[8*level.Width+5]=(int)TileType.Solid;
+            var w=new GameWorld(level);
+            w.Player.Reset(150,256-GameConstants.PlayerH);
+            Step(w);
+            Step(w,y:1,jump:true);
+            Assert.That(w.Player.Vy,Is.LessThan(0));
+        }
+
+        [Test]
+        public void JammerChecksHeightAndHorizontalDistance()
+        {
+            Assert.That(GameWorld.InsideJammer(80,100),Is.True);
+            Assert.That(GameWorld.InsideJammer(100,100),Is.False);
+            Assert.That(GameWorld.InsideJammer(0,-GameWorld.JamRadius),Is.False);
+        }
+
+        [Test]
+        public void RelayFeedbackEndsImmediatelyWhenRelayDies()
+        {
+            var level=BuiltinLevels.CreateBlankEditableLevel();
+            level.Chapter=true;
+            level.Enemies.Add(new EnemyDef { Id="relay", Kind=EnemyKind.Turret, Tx=8, Ty=11 });
+            level.Enemies.Add(new EnemyDef { Id="forge-guard", Kind=EnemyKind.Stalker, Tx=20, Ty=11 });
+            var w=new GameWorld(level);
+            Assert.That(w.ToWorldView().Enemies[1].Reinforced,Is.False);
+            for(int i=0;i<105;i++) Step(w);
+            Assert.That(w.ToWorldView().Enemies[1].Reinforced,Is.True);
+            w.Enemies[0].Alive=false;
+            Assert.That(w.ToWorldView().Enemies[1].Reinforced,Is.False);
+        }
+
+        [Test]
+        public void TrainingExitIgnoresDummyButRequiresBothElites()
+        {
+            var w=new GameWorld(BuiltinLevels.Training());
+            Assert.That(w.ToWorldView().GoalReady,Is.False);
+            w.Enemies[1].Alive=false;
+            Assert.That(w.ToWorldView().GoalReady,Is.False);
+            w.Enemies[2].Alive=false;
+            Assert.That(w.ToWorldView().GoalReady,Is.True);
+        }
+
+        [Test]
+        public void PickingLastPageEarlyDoesNotCompleteArchive()
+        {
+            Assert.That(ChapterRun.ArchiveComplete(1<<9),Is.False);
+            Assert.That(ChapterRun.ArchiveComplete(1023 ^ 8),Is.False);
+            Assert.That(ChapterRun.ArchiveComplete(1023),Is.True);
+        }
+
+        [Test]
+        public void EchoUsesRecordedContactInsteadOfCurrentPlayerGrounding()
+        {
+            var p=new PlayerController(100,100){Grounded=true};
+            var echo=new ChronoEchoSystem();
+            var events=new System.Collections.Generic.List<GameEvent>();
+            echo.HandleToggle(p,events);
+            for(int i=0;i<30;i++) echo.RecordFrame(p,events);
+            p.Grounded=false;
+            echo.HandleToggle(p,events);
+            echo.StepPlayback(events);
+            Assert.That(echo.ToView().Grounded,Is.True);
+            echo.Reset();
+            Assert.That(echo.ToView().Grounded,Is.False);
+        }
+
+        [Test]
         public void BufferedDirectionFiresOnlyOnce()
         {
             var w = Start();

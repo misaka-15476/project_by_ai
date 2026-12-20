@@ -149,6 +149,12 @@ namespace ChronoEcho.Core
         public int Energy { get; private set; }
         public int FreezeTicks { get; private set; }
         private int _supportTicks, _bossCrossTick;
+        public const float JamRadius = 135f;
+        public static bool InsideJammer(float dx, float dy) => dx*dx + dy*dy < JamRadius*JamRadius;
+
+        private bool HasRelaySupport(EnemyEntity enemy) =>
+            enemy.Alive && enemy.Id == "forge-guard" && _supportTicks > 0 &&
+            Enemies.Exists(e => e.Id == "relay" && e.Alive);
         private bool _bossFromEcho;
         private ChronoEchoSystem? _attackingEcho;
         private ChronoEchoSystem Attacker => _attackingEcho ?? Echo;
@@ -587,7 +593,8 @@ namespace ChronoEcho.Core
                 float range = Math.Abs(Player.X + Player.W / 2 - attack.X);
                 if (attack.Type == GameEventType.HammerSlam && range < (attack.Id=="sweep" ? 64 : 85) && Math.Abs(Player.Y - attack.Y) < (attack.Id=="sweep" ? 30 : 43) && !Player.Dodge(events))
                     Player.Damage(2, events, Player.X - attack.X, DamageSource.Enemy);
-                if (attack.Type == GameEventType.JamFire && range < 135 && !Player.Dodge(events))
+                if (attack.Type == GameEventType.JamFire &&
+                    InsideJammer(range, Player.Y + Player.H / 2 - attack.Y) && !Player.Dodge(events))
                     Player.JamTicks = 90;
             }
             ResolveSlashesAndParries(events);
@@ -678,14 +685,7 @@ namespace ChronoEcho.Core
             // ---------------------------------------------------------------------
             // 6. Goal Clear Check (only if alive AND boss defeated / absent)
             // ---------------------------------------------------------------------
-            bool bossCleared = Boss == null || !Boss.Alive;
-            if (Level.Id == "dojo")
-                bossCleared = !Enemies.Exists(e => e.Alive && (e.Hammer || e.Drone));
-            if (Level.Id == "forge" || Level.Id=="knight") bossCleared = !Enemies.Exists(e => e.Alive);
-            int trial = Level.Chapter ? Array.IndexOf(ChapterRun.Trials, Level.Id) : -1;
-            if (trial >= 0)
-                bossCleared = ChapterRun.TrialReady(trial, EchoBounceCount, ParryCount, Enemies.Exists(e=>e.Alive) ? 1 : 0);
-            if (bossCleared && Physics2D.IsRectTouchingGoal(Level, Player.GetRect()))
+            if (CanExit() && Physics2D.IsRectTouchingGoal(Level, Player.GetRect()))
             {
                 if (Level.Id == "dojo") events.Add(new GameEvent { Type=GameEventType.TrainingClear });
                 Cleared = true;
@@ -826,6 +826,18 @@ namespace ChronoEcho.Core
             return h.Digest();
         }
 
+        private bool CanExit()
+        {
+            bool bossCleared = Boss == null || !Boss.Alive;
+            if (Level.Id == "dojo")
+                bossCleared = !Enemies.Exists(e => e.Alive && (e.Hammer || e.Drone));
+            if (Level.Id == "forge" || Level.Id=="knight") bossCleared = !Enemies.Exists(e => e.Alive);
+            int trial = Level.Chapter ? Array.IndexOf(ChapterRun.Trials, Level.Id) : -1;
+            if (trial >= 0)
+                bossCleared = ChapterRun.TrialReady(trial, EchoBounceCount, ParryCount, Enemies.Exists(e=>e.Alive) ? 1 : 0);
+            return bossCleared;
+        }
+
         public WorldView ToWorldView()
         {
             List<BulletEntity> sortedBullets = GetSortedActiveBullets();
@@ -912,6 +924,7 @@ namespace ChronoEcho.Core
             for (int i = 0; i < Enemies.Count; i++)
             {
                 enemyViews[i] = Enemies[i].ToView();
+                enemyViews[i].Reinforced = HasRelaySupport(Enemies[i]);
             }
 
             RayDebug[] rayCopies = new RayDebug[Rays.Count];
@@ -970,6 +983,7 @@ namespace ChronoEcho.Core
                 SpawnWorld = new Vec2(
                     Level.Spawn.Tx * tileSize + tileSize * 0.5f,
                     Level.Spawn.Ty * tileSize + tileSize * 0.5f),
+                GoalReady = CanExit(),
                 GoalWorld = new Vec2(
                     Level.Goal.Tx * tileSize + tileSize * 0.5f,
                     Level.Goal.Ty * tileSize + tileSize * 0.5f),
@@ -1491,8 +1505,7 @@ namespace ChronoEcho.Core
                 bool execute = heavy && (enemy.Hammer || enemy.Drone) && enemy.Stunned && !fromEcho;
                 int power = execute ? (enemy.Id=="knight" ? 6 : enemy.Hp) : heavy ? 3 : strike == StrikeKind.Riposte || cross ? 2 : 1;
                 // The relay gives its partner temporary poise against light strikes.
-                bool reinforced = enemy.Id == "forge-guard" && _supportTicks > 0 && !heavy && !cross &&
-                    Enemies.Exists(e => e.Id == "relay" && e.Alive);
+                bool reinforced = !heavy && !cross && HasRelaySupport(enemy);
                 if (enemy.Id=="knight" && !heavy && !cross && !enemy.Stunned && (attackerX-enemy.X-enemy.W/2)*enemy.Facing>0)
                 {
                     events.Add(new GameEvent{Type=GameEventType.ShieldBlock,X=enemy.X,Y=enemy.Y});

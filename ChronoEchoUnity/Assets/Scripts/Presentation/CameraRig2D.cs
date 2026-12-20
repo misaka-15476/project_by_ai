@@ -21,6 +21,9 @@ namespace ChronoEcho.Presentation
         private Vector2 _velPos;
         private float _currentLookAhead;
         private float _velLookAhead;
+        private int _leadDirection;
+        private float _reverseTime;
+        private float _focusY;
         private float _trauma;
         private float _shakeClock;
         private bool _initialized;
@@ -42,7 +45,19 @@ namespace ChronoEcho.Presentation
             set => _targetCamera = value;
         }
 
-        public bool ShakeEnabled { get; set; } = true;
+        private bool _shakeEnabled = true;
+        public bool ShakeEnabled
+        {
+            get => _shakeEnabled;
+            set
+            {
+                _shakeEnabled = value;
+                if (value) return;
+                _trauma = 0f;
+                if (_initialized && TargetCamera != null)
+                    TargetCamera.transform.position = new Vector3(_currentPos.x, _currentPos.y, _cameraZ);
+            }
+        }
 
         public void AddShake(float amount)
         {
@@ -61,6 +76,9 @@ namespace ChronoEcho.Presentation
             Vector3 playerUnity = WorldPresenter.SimRectToUnityCenter(p.X, p.Y, p.W, p.H, levelHeightPx);
 
             int facing = p.Facing == 0 ? 1 : (p.Facing > 0 ? 1 : -1);
+            _leadDirection = facing;
+            _reverseTime = 0f;
+            _focusY = playerUnity.y + .35f;
             _currentLookAhead = facing * _lookAheadUnits;
             _velLookAhead = 0f;
             _velPos = Vector2.zero;
@@ -85,6 +103,7 @@ namespace ChronoEcho.Presentation
                 return;
             }
 
+            if (view.Mode == GameMode.Paused || dt <= 0f) return;
             float safeDt = Mathf.Clamp(dt, 0.0001f, 0.05f);
             float t = Mathf.Clamp01(alpha);
             PlayerView p = view.Player;
@@ -94,10 +113,20 @@ namespace ChronoEcho.Presentation
             Vector3 playerUnity = WorldPresenter.SimRectToUnityCenter(px, py, p.W, p.H, levelHeightPx);
 
             int facing = p.Facing == 0 ? 1 : (p.Facing > 0 ? 1 : -1);
-            float targetLookAhead = facing * _lookAheadUnits;
+            // Brief facing changes (parries and taps) shouldn't swing the camera.
+            bool reversing = facing != _leadDirection && facing * p.Vx > 35f;
+            _reverseTime = reversing ? _reverseTime + safeDt : 0f;
+            if (_reverseTime >= .09f || (p.Dashing && Mathf.Abs(p.DashDirX) > .5f))
+            {
+                _leadDirection = facing;
+                _reverseTime = 0f;
+            }
+            float targetLookAhead = _leadDirection * _lookAheadUnits;
             _currentLookAhead = Mathf.SmoothDamp(_currentLookAhead, targetLookAhead, ref _velLookAhead, _lookAheadSmoothTime, Mathf.Infinity, safeDt);
 
-            Vector2 desired = new Vector2(playerUnity.x + _currentLookAhead, playerUnity.y + 0.35f);
+            float focus = playerUnity.y + .35f;
+            _focusY = p.Grounded ? focus : Mathf.Clamp(_focusY, focus - 1.2f, focus + .65f);
+            Vector2 desired = new Vector2(playerUnity.x + _currentLookAhead, _focusY);
             Vector2 clampedTarget = ClampToLevelBounds(desired, view.Level, cam);
 
             float nextX = Mathf.SmoothDamp(_currentPos.x, clampedTarget.x, ref _velPos.x, _followSmoothTime, Mathf.Infinity, safeDt);
@@ -116,7 +145,8 @@ namespace ChronoEcho.Presentation
                 _trauma = Mathf.Max(0f, _trauma - _traumaDecayPerSec * safeDt);
             }
 
-            cam.transform.position = new Vector3(_currentPos.x + shakeOffset.x, _currentPos.y + shakeOffset.y, _cameraZ);
+            Vector2 framed = ClampToLevelBounds(_currentPos + shakeOffset, view.Level, cam);
+            cam.transform.position = new Vector3(framed.x, framed.y, _cameraZ);
         }
 
         private static Vector2 ClampToLevelBounds(Vector2 pos, LevelData level, Camera cam)
