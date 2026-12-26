@@ -8,8 +8,8 @@ namespace ChronoEcho.Tests
     {
         [TestCase(1, 868, 0, 2)]
         [TestCase(2, 929, 0, 3)]
-        [TestCase(3, 1410, 1, 1)]
-        [TestCase(4, 1038, 0, 2)]
+        [TestCase(3, 930, 0, 3)]
+        [TestCase(4, 1286, 0, 2)]
         [TestCase(5, 1449, 0, 3)]
         public void ReplayStandardStage(int stage, int ticks, int deaths, int hp)
         {

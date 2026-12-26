@@ -22,3 +22,13 @@ Thumbs.db
 .DS_Store
 
 /Playtests/
+/ProMedia/
+/SourceProof/
+/Submission_v3.0.3/
+/art_raw/
+ChronoEchoUnity/Assets/Scripts/Core/Enemies/*.zip
+ChronoEchoUnity/Assets/Scripts/Core/Maps/*.zip
+ChronoEchoUnity/Assets/Scripts/Core/Enemies/*/*.jpg
+ChronoEchoUnity/Assets/Scripts/Core/Enemies/*/*.jpg.meta
+ChronoEchoUnity/Assets/Scripts/Core/Maps/*/*.png
+ChronoEchoUnity/Assets/Scripts/Core/Maps/*/*.png.meta

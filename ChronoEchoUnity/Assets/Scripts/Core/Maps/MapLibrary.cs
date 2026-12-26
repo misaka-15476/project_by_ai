@@ -23,6 +23,7 @@ namespace ChronoEcho.Core
         }
         public static LevelData Build(string id)
         {
+            if (OldCity.Side(id)) return OldCity.Build(id);
             switch (id)
             {
                 case "prologue-home": return Room_prologue_home.Build();
@@ -53,7 +54,8 @@ namespace ChronoEcho.Core
                 default: throw new ArgumentOutOfRangeException(nameof(id));
             }
         }
-        public static ChapterRun StartAt(string id)
+        public static ChapterRun StartAt(string id) => OldCity.Side(id) ? new ChapterRun { Detour=id } : StartMain(id);
+        private static ChapterRun StartMain(string id)
         {
             switch (id)
             {

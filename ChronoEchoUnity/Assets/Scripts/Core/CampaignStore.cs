@@ -9,6 +9,7 @@ namespace ChronoEcho.Core
         public ChapterRun Run = new ChapterRun();
         public StoryProgress Story = new StoryProgress();
         public int Chapter=1;
+        public RingAtlas Roads = new RingAtlas();
         public bool Finished;
         public bool Valid() => Chapter>0 && Run!=null && Run.Valid && Story!=null && Story.Valid() &&
             (!Finished || (Run.Index==4 && Run.Extension==0));

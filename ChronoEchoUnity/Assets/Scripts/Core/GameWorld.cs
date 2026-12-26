@@ -27,7 +27,7 @@ namespace ChronoEcho.Core
     /// and bit-exact FNV-1a state hashing.
     /// Exact C# port of Astra-audited TypeScript src/game/world.ts.
     /// </summary>
-    public sealed class GameWorld
+    public sealed partial class GameWorld
     {
         private sealed class PlateRuntime
         {
@@ -148,13 +148,39 @@ namespace ChronoEcho.Core
         }
         public int Energy { get; private set; }
         public int FreezeTicks { get; private set; }
-        private int _supportTicks, _bossCrossTick;
+        private int _bossCrossTick;
         public const float JamRadius = 135f;
         public static bool InsideJammer(float dx, float dy) => dx*dx + dy*dy < JamRadius*JamRadius;
 
-        private bool HasRelaySupport(EnemyEntity enemy) =>
-            enemy.Alive && (enemy.Id == "forge-guard" || (Level.Id=="casting" && enemy.Id=="dojo-hammer")) && _supportTicks > 0 &&
-            Enemies.Exists(e => e.Id == "relay" && e.Alive);
+        private bool RelayTarget(EnemyEntity unit) =>
+            unit.Alive && (unit.Id=="forge-guard" || (Level.Id=="casting" && unit.Id=="dojo-hammer"));
+
+        private static float LinkDistance(EnemyEntity a, EnemyEntity b)
+        {
+            float x=a.X-b.X+(a.W-b.W)*.5f, y=a.Y-b.Y+(a.H-b.H)*.5f;
+            return (float)Math.Sqrt(x*x+y*y);
+        }
+
+        private void RefreshLinks()
+        {
+            foreach (var lamp in Enemies)
+            {
+                if (lamp.Id!="relay" || !lamp.Alive) continue;
+                float nearest=float.MaxValue;
+                foreach (var unit in Enemies)
+                    if (RelayTarget(unit)) nearest=Math.Min(nearest,LinkDistance(lamp,unit));
+                lamp.SetRelayAllySnapshot(nearest<float.MaxValue,nearest);
+            }
+        }
+
+        private bool HasRelaySupport(EnemyEntity enemy)
+        {
+            if (!RelayTarget(enemy)) return false;
+            foreach (var lamp in Enemies)
+                if (lamp.Id=="relay" && lamp.RelayIsLinked && lamp.Telegraph>.75f &&
+                    LinkDistance(lamp,enemy)<=EnemyEntity.RelayLinkRange) return true;
+            return false;
+        }
         private bool _bossFromEcho;
         private ChronoEchoSystem? _attackingEcho;
         private ChronoEchoSystem Attacker => _attackingEcho ?? Echo;
@@ -163,7 +189,7 @@ namespace ChronoEcho.Core
             Echo.Reset();
             Partner.Reset();
             Energy = 600;
-            FreezeTicks = _supportTicks = 0;
+            FreezeTicks = 0;
             _bossCrossTick = -100;
             _bossFromEcho = false;
         }
@@ -235,6 +261,7 @@ namespace ChronoEcho.Core
             uint seed = GameConstants.DefaultSeed,
             GameMode mode = GameMode.Playing, ChallengeModifier challenge = ChallengeModifier.Standard)
         {
+            RoadCleared=false;
             AwaitCalibration=false;
             Level = level.Clone();
             Seed = seed;
@@ -260,6 +287,7 @@ namespace ChronoEcho.Core
 
         public void LoadLevel(LevelData level, GameMode? mode = null)
         {
+            RoadCleared=false;
             AwaitCalibration=false;
             Level = level.Clone();
             if (mode.HasValue)
@@ -329,6 +357,7 @@ namespace ChronoEcho.Core
             }
 
             Player.Reset(_respawnX, _respawnY);
+            if(Pro) ReadyPro();
 
             // Refresh dash crystals so recovery paths are always ready
             for (int i = 0; i < _crystals.Count; i++)
@@ -338,10 +367,19 @@ namespace ChronoEcho.Core
                 c.RespawnTicks = 0;
             }
 
+            // Retry the duel from spawn, but preserve a completed duel and its story state.
+            for (int i = 0; i < Enemies.Count; i++)
+            {
+                if (Enemies[i].Id != "knight" || !Enemies[i].Alive) continue;
+                var spawn = Level.Enemies.Find(def => def.Id == "knight");
+                if (spawn != null)
+                    Enemies[i] = new EnemyEntity(spawn, Level.Chapter ? ChapterRun.Zone(Level.Id) : 0, CombatDepth);
+            }
+
             // Reset boss cleanly on checkpoint respawn so boss arena is fair
             if (Level.Boss != null)
             {
-                Boss = new BossArchon(Level.Boss) { Enhanced = Level.Chapter };
+                Boss = new BossArchon(Level.Boss, Pro) { Enhanced = Level.Chapter };
             }
         }
 
@@ -473,6 +511,7 @@ namespace ChronoEcho.Core
             // ---------------------------------------------------------------------
             // 1. Player input, physics, Chrono-Echo record/playback, Echo head-bounce
             // ---------------------------------------------------------------------
+            if(Pro) ProStep(ref effectiveInput,events);
             if ((Level.Chapter || Level.Id == "dojo") && effectiveInput.Freeze && Energy == 600 && Player.JamTicks == 0 && Player.Alive)
             {
                 FreezeTicks = 120;
@@ -513,6 +552,7 @@ namespace ChronoEcho.Core
             // ---------------------------------------------------------------------
             // 2. Plates, Gates, Crystals, Checkpoints
             // ---------------------------------------------------------------------
+            UpdatePuzzleNodes(frozen, events);
             UpdatePlatesAndGates(events);
             closedGates = GetClosedGateSolids();
             UpdateCrystals(events);
@@ -533,6 +573,7 @@ namespace ChronoEcho.Core
                 SpawnBullet = _spawnBulletDelegate,
             };
 
+            RefreshLinks();
             for (int i = 0; i < Enemies.Count; i++)
             {
                 var enemy = Enemies[i];
@@ -551,14 +592,13 @@ namespace ChronoEcho.Core
                     int threats = 0;
                     foreach (var other in Enemies)
                         if (other.Alive && (other.State == EnemyState.Charge || other.State == EnemyState.Telegraph)) threats++;
-                    enemyCtx.PlayerAlive &= threats < 2 && Math.Abs(enemy.X - Player.X) < 390;
+                    enemyCtx.PlayerAlive &= threats < (Pro?6:2) && Math.Abs(enemy.X - Player.X) < 390;
                 }
                 enemy.Update(enemyCtx);
-                if (enemy.Id == "relay" && enemy.Alive && enemy.Telegraph > .75f)
-                    _supportTicks = 120;
+                if(Pro && enemy.Alive) enemy.Update(enemyCtx);
             }
 
-            if (!frozen && _supportTicks > 0) _supportTicks--;
+
             if (frozen && Boss != null)
             {
                 Boss.PrevX = Boss.X;
@@ -568,7 +608,7 @@ namespace ChronoEcho.Core
             }
             if (!frozen && Boss != null)
             {
-                Boss.Update(new BossUpdateContext
+                for(int beat=0;beat<(Pro?2:1);beat++) Boss.Update(new BossUpdateContext
                 {
                     Level = Level,
                     ExtraSolids = closedGates,
@@ -593,7 +633,7 @@ namespace ChronoEcho.Core
             {
                 var attack = events[i];
                 float range = Math.Abs(Player.X + Player.W / 2 - attack.X);
-                if (attack.Type == GameEventType.HammerSlam && range < (attack.Id=="sweep" ? 64 : 85) && Math.Abs(Player.Y - attack.Y) < (attack.Id=="sweep" ? 30 : 43) && !Player.Dodge(events))
+                if (attack.Type == GameEventType.HammerSlam && HammerZone.Hits(Player.GetRect(),attack.X,attack.Y,attack.Id=="sweep") && !Player.Dodge(events))
                     Player.Damage(2, events, Player.X - attack.X, DamageSource.Enemy);
                 if (attack.Type == GameEventType.JamFire &&
                     InsideJammer(range, Player.Y + Player.H / 2 - attack.Y) && !Player.Dodge(events))
@@ -623,6 +663,34 @@ namespace ChronoEcho.Core
             // ---------------------------------------------------------------------
             if (Player.Alive)
             {
+                // Keep player strictly inside horizontal & top room bounds so edges/gates never clip out of window
+                // or embed inside a solid Row 0 ceiling.
+                float maxPlayerX = Math.Max(0f, Level.Width * GameConstants.TileSize - Player.W);
+                if (Player.X < 0f) { Player.X = 0f; if (Player.Vx < 0f) Player.Vx = 0f; }
+                else if (Player.X > maxPlayerX) { Player.X = maxPlayerX; if (Player.Vx > 0f) Player.Vx = 0f; }
+                int topTxL = Math.Max(0, Math.Min(Level.Width - 1, (int)Math.Floor((Player.X + 1f) / GameConstants.TileSize)));
+                int topTxR = Math.Max(0, Math.Min(Level.Width - 1, (int)Math.Floor((Player.X + Player.W - 1f) / GameConstants.TileSize)));
+                bool solidRow0 = Physics2D.IsSolidTile(Physics2D.GetTile(Level, topTxL, 0)) ||
+                                 Physics2D.IsSolidTile(Physics2D.GetTile(Level, topTxR, 0));
+                float minSafeY = solidRow0 ? GameConstants.TileSize : 0f;
+                if (Player.Y < minSafeY)
+                {
+                    Player.Y = minSafeY;
+                    if (Player.Vy < 0f) Player.Vy = 0f;
+                }
+                if (Physics2D.OverlapsAnySolid(Level, null, Player.X, Player.Y, Player.W, Player.H))
+                {
+                    for (int push = 4; push <= 96; push += 4)
+                    {
+                        if (!Physics2D.OverlapsAnySolid(Level, null, Player.X, Player.Y + push, Player.W, Player.H))
+                        {
+                            Player.Y += push;
+                            if (Player.Vy < 0f) Player.Vy = 0f;
+                            break;
+                        }
+                    }
+                }
+
                 RectF latestPlayerRect = Player.GetRect();
                 float fallLimitY = Level.Height * GameConstants.TileSize + 96f;
 
@@ -643,8 +711,10 @@ namespace ChronoEcho.Core
                         {
                             continue;
                         }
-                        RectF eRect = enemy.GetRect();
-                        if (Physics2D.RectOverlap(latestPlayerRect, eRect))
+                        RectF eRect = enemy.AttackContact();
+                        if (Physics2D.RectOverlap(latestPlayerRect, eRect) &&
+                            (enemy.Kind!=EnemyKind.Shield || !Physics2D.RaycastWorld(Level,closedGates,
+                                enemy.X+enemy.W/2,enemy.Y+enemy.H/2,playerCenterX,Player.Y+Player.H/2).Hit))
                         {
                             float enemyCenterX = eRect.X + eRect.W * 0.5f;
                             float knockX = playerCenterX >= enemyCenterX ? 1f : -1f;
@@ -657,7 +727,7 @@ namespace ChronoEcho.Core
                     if (!frozen && !tookContact && Boss != null && Boss.IsHazardousContact())
                     {
                         RectF bRect = Boss.GetRect();
-                        if (Physics2D.RectOverlap(latestPlayerRect, bRect))
+                        if (Physics2D.RectOverlap(latestPlayerRect, bRect) || Physics2D.RectOverlap(latestPlayerRect, Boss.LanceBlade()))
                         {
                             float bossCenterX = bRect.X + bRect.W * 0.5f;
                             float knockX = playerCenterX >= bossCenterX ? 1f : -1f;
@@ -668,6 +738,7 @@ namespace ChronoEcho.Core
             }
 
             // ---------------------------------------------------------------------
+            RefreshLinks();
             UpdateStyle(events);
 
             // 5. Same-frame Death Priority Rule: NEVER clear stage if dead this tick
@@ -766,7 +837,8 @@ namespace ChronoEcho.Core
             Player.HashInto(h);
             Echo.HashInto(h);
             Partner.HashInto(h);
-            h.Bool(_cacheOpen).Bool(_memoryTaken).Int(Energy).Int(FreezeTicks).Bool(_latchedFreeze).Int(_supportTicks)
+            if (RoadCleared) h.String("road-open");
+            h.Bool(_cacheOpen).Bool(_memoryTaken).Int(Energy).Int(FreezeTicks).Bool(_latchedFreeze)
                 .Int(_bossCrossTick).Bool(_bossFromEcho).Bool(Level.Chapter);
 
             h.Int(Enemies.Count);
@@ -810,6 +882,7 @@ namespace ChronoEcho.Core
                 GateRuntime g = _gates[i];
                 h.String(g.Id).Bool(g.Open).Float(g.OpenAmount);
             }
+            HashPuzzleNodesInto(h);
 
             h.Int(_crystals.Count);
             for (int i = 0; i < _crystals.Count; i++)
@@ -831,7 +904,7 @@ namespace ChronoEcho.Core
         public bool AwaitCalibration;
         private bool CanExit()
         {
-            if (AwaitCalibration) return false;
+            if (CityExitBlocked || OldCity.Side(Level.Id) || AwaitCalibration) return false;
             bool bossCleared = Boss == null || !Boss.Alive;
             if (Level.Id == "dojo")
                 bossCleared = !Enemies.Exists(e => e.Alive && (e.Hammer || e.Drone));
@@ -975,6 +1048,7 @@ namespace ChronoEcho.Core
                 Bullets = bulletViews,
                 Plates = plateViews,
                 Gates = gateViews,
+                PuzzleNodes = BuildPuzzleNodeViews(),
                 Crystals = crystalViews,
                 Checkpoints = checkpointViews,
                 Rays = rayCopies,
@@ -1026,11 +1100,11 @@ namespace ChronoEcho.Core
             {
                 for (int i = 0; i < Level.Enemies.Count; i++)
                 {
-                    Enemies.Add(new EnemyEntity(Level.Enemies[i], Level.Chapter ? ChapterRun.Zone(Level.Id) : 0));
+                    Enemies.Add(new EnemyEntity(Level.Enemies[i], Level.Chapter ? ChapterRun.Zone(Level.Id) : 0, CombatDepth));
                 }
             }
 
-            Boss = Level.Boss != null ? new BossArchon(Level.Boss) { Enhanced = Level.Chapter } : null;
+            Boss = Level.Boss != null ? new BossArchon(Level.Boss, Pro) { Enhanced = Level.Chapter } : null;
 
             _plates.Clear();
             if (Level.Plates != null)
@@ -1063,6 +1137,7 @@ namespace ChronoEcho.Core
                         g.Inverted));
                 }
             }
+            InitPuzzleNodes();
 
             _crystals.Clear();
             if (Level.Crystals != null)
@@ -1128,6 +1203,21 @@ namespace ChronoEcho.Core
             BulletOwner owner,
             float radius = 5f)
         {
+            if(Pro && owner==BulletOwner.Enemy)
+            {
+                radius*=1.65f;
+                for(int n=-1;n<=1;n++)
+                {
+                    float a=n*.17f,c=(float)Math.Cos(a),s=(float)Math.Sin(a);
+                    EmitRound(x,y,2*(vx*c-vy*s),2*(vx*s+vy*c),owner,radius);
+                }
+                return;
+            }
+            EmitRound(x,y,vx,vy,owner,radius);
+        }
+
+        private void EmitRound(float x,float y,float vx,float vy,BulletOwner owner,float radius)
+        {
             BulletEntity? b = Bullets.Acquire();
             if (b == null)
             {
@@ -1180,18 +1270,9 @@ namespace ChronoEcho.Core
             for (int i = 0; i < _gates.Count; i++)
             {
                 GateRuntime gate = _gates[i];
-                bool platePressed = false;
-                for (int j = 0; j < _plates.Count; j++)
-                {
-                    PlateRuntime p = _plates[j];
-                    if (string.Equals(p.Id, gate.PlateId, StringComparison.Ordinal))
-                    {
-                        platePressed = p.Pressed;
-                        break;
-                    }
-                }
+                bool signalOn = EvaluateGateSignal(gate.PlateId);
 
-                bool shouldBeOpen = gate.Inverted ? !platePressed : platePressed;
+                bool shouldBeOpen = RoadCleared || (gate.Inverted ? !signalOn : signalOn);
                 gate.Open = shouldBeOpen;
                 if (shouldBeOpen)
                 {
@@ -1307,6 +1388,7 @@ namespace ChronoEcho.Core
                 g.Open = g.Inverted;
                 g.OpenAmount = g.Inverted ? 1f : 0f;
             }
+            ResetPuzzleNodesToInitial();
         }
 
         public void ClearLatchedInputs()
@@ -1429,6 +1511,7 @@ namespace ChronoEcho.Core
             float attackerX,
             List<GameEvent> events)
         {
+            TriggerPuzzleNodesBySlash(slashRect, events);
             // 1. Parry incoming enemy bullets overlapping slash rect
             List<BulletEntity> sortedBullets = GetSortedActiveBullets();
             for (int i = 0; i < sortedBullets.Count; i++)
@@ -1548,7 +1631,8 @@ namespace ChronoEcho.Core
             }
 
             // 3. Melee hits (and lance parry!) on Boss
-            if (Boss != null && Boss.Alive && Physics2D.RectOverlap(slashRect, Boss.GetRect()))
+            if (Boss != null && Boss.Alive && (Physics2D.RectOverlap(slashRect, Boss.GetRect()) ||
+                (Boss.IsLanceLunging() && Physics2D.RectOverlap(slashRect, Boss.LanceBlade()))))
             {
                 string key = "boss:" + Boss.Id;
                 if (CanSlashHit(owner, eventId, key))
@@ -1613,6 +1697,34 @@ namespace ChronoEcho.Core
             float bestY = 0f;
             float bestDistSq = 560f * 560f;
             bool found = false;
+
+            // Prioritize unpowered PrismTarget receivers in the player's slash direction
+            for (int i = 0; i < _puzzleNodes.Count; i++)
+            {
+                PuzzleNodeRuntime n = _puzzleNodes[i];
+                if (n.Kind != PuzzleNodeKind.PrismTarget || n.Active) continue;
+                float nx = n.X + n.W * 0.5f;
+                float ny = n.Y + n.H * 0.5f;
+                float dx = nx - bx;
+                float dy = ny - by;
+                float dSq = dx * dx + dy * dy;
+                if (dSq > 1f && dSq < bestDistSq)
+                {
+                    RaycastHit sight = Physics2D.RaycastWorld(Level, GetClosedGateSolids(), bx, by, nx, ny);
+                    if (!sight.Hit)
+                    {
+                        bestDistSq = dSq;
+                        bestX = dx;
+                        bestY = dy;
+                        found = true;
+                    }
+                }
+            }
+            if (found)
+            {
+                float len = (float)Math.Sqrt((double)bestX * bestX + (double)bestY * bestY);
+                if (len > 1e-4f) return new Vec2(bestX / len, bestY / len);
+            }
 
             for (int i = 0; i < Enemies.Count; i++)
             {
@@ -1751,6 +1863,11 @@ namespace ChronoEcho.Core
                             consumed = true;
                             break;
                         }
+                    }
+
+                    if (!consumed && TriggerPuzzleNodesByBullet(b.PrevX, b.PrevY, endX, endY, b.Radius, b.Parried, events))
+                    {
+                        consumed = true;
                     }
 
                     if (!consumed &&

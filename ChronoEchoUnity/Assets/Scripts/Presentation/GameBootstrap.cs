@@ -72,6 +72,10 @@ namespace ChronoEcho.Presentation
         private string _notice;
         private int _noticeUntil;
         private float _previousBest;
+        private float _bossBarGhostRatio = 1f;
+        private float _bossBarLastFill = 1f;
+        private string _bossBarLastId;
+        private float _bossBarHoldTimer;
         private const string HintKey = "ChronoEcho.Hints";
         private const string ShakeKey = "ChronoEcho.Shake";
 
@@ -108,17 +112,7 @@ namespace ChronoEcho.Presentation
             _audio.Muted = _saveData.Muted;
             _audio.Volume = _saveData.Volume;
             _audio.MusicLevel = PlayerPrefs.GetFloat("CE.Music", 0.46f);
-            // Preserve valid swaps, repair duplicates and old bindings that shadow F/G/V.
-            var defaults = (Key[])_keys.Clone();
-            for (int i=0; i<_keys.Length; i++)
-            {
-                Key saved = (Key)PlayerPrefs.GetInt("CE.Key"+i, (int)defaults[i]);
-                _keys[i] = Bindable(saved) && Array.IndexOf(_keys,saved,0,i)<0 ? saved : Key.None;
-            }
-            for (int i=0; i<_keys.Length; i++)
-                if (_keys[i]==Key.None)
-                    foreach (var fallback in defaults)
-                        if (Array.IndexOf(_keys,fallback)<0) { _keys[i]=fallback; break; }
+            LoadAllKeyBindings();
             _presenter.ReduceFlash = PlayerPrefs.GetInt("CE.Flash", 0) == 1;
             _hintsEnabled = PlayerPrefs.GetInt(HintKey, 1) != 0;
             _cameraRig.ShakeEnabled = PlayerPrefs.GetInt(ShakeKey, 1) != 0;
@@ -210,12 +204,14 @@ namespace ChronoEcho.Presentation
         {
             CloseStoryUI();
             if (_levelOrigin != "chapter") { _chapter = null; _save=null; }
-            _passage = null;
+            _crossing = false;
             _talk = null;
             _arrival = Time.unscaledTime;
             _enterTrial = _archiveOpen = _loggedMemory = false;
             FlushInputs();
             _binding = -1;
+            _keybindOpen = false;
+            _titlePage = TitleMenuPage.Main;
             _clearHandled = false;
             _noticeUntil = _strikeUntil = 0;
             _previousBest = 0;
@@ -224,8 +220,23 @@ namespace ChronoEcho.Presentation
             _lastDeterminismReport = null;
 
             _engine.GetWorld().Challenge = _selectedChallenge;
+            if (!_module && _chapter != null && _levelOrigin == "chapter" && level.Chapter)
+            {
+                if (!OldCity.Side(level.Id)) level = ChapterPath.Connect(level);
+                if (!_chapter.Trial) Roads.AddLedges(level);
+            }
+            bool pro=ProEdition && !_module && _chapter!=null && !_chapter.Trial && level.Id!="prologue-home";
+            if(pro) GameWorld.Reinforce(level);
+            _presenter.ClearPulse();
+            if(pro) _presenter.LoadPulse();
+            _engine.GetWorld().Pro=pro;
             _engine.LoadLevel(level, GameMode.Playing);
-            _transit=0; _landed=false; _swing=false; _bossAt=-10; SyncRing();
+            _engine.GetWorld().CityExitBlocked=false;
+            _transit=0; _landed=false; _swing=false; _bossAt=-10;
+            RestoreRoad(_resumeRoad);
+            _engine.GetWorld().ReadyPro(!OnRoad || Roads.TravelHp==0);
+            _resumeRoad=false;
+            SyncRing();
             _currentView = _engine.GetWorldView();
             _presenter.ResetVisuals();
             _presenter.Present(_currentView, 0f, 0f, Array.Empty<GameEvent>(), _cameraRig);
@@ -241,6 +252,8 @@ namespace ChronoEcho.Presentation
             if (_engine == null) return;
             FlushInputs();
             _binding = -1;
+            _keybindOpen = false;
+            _titlePage = TitleMenuPage.Main;
             _clearHandled = false;
             _noticeUntil = _strikeUntil = 0;
             _previousBest = 0;
@@ -248,6 +261,8 @@ namespace ChronoEcho.Presentation
             _lastClearWasNewBest = false;
             _loggedMemory = false;
             _engine.Restart();
+            RestoreRoad(false);
+            _engine.GetWorld().ReadyPro(!OnRoad || Roads.TravelHp==0);
             SyncRing();
             _currentView = _engine.GetWorldView();
             _presenter.ResetVisuals();
@@ -264,10 +279,12 @@ namespace ChronoEcho.Presentation
             _chapter = null;
 
             _talk = null;
-            _passage = null;
+            _crossing = false;
             if (_engine == null) return;
             FlushInputs();
             _binding = -1;
+            _keybindOpen = false;
+            _titlePage = TitleMenuPage.Main;
             _clearHandled = false;
             _noticeUntil = _strikeUntil = 0;
             _previousBest = 0;
@@ -285,7 +302,7 @@ namespace ChronoEcho.Presentation
 
         private void OnApplicationFocus(bool hasFocus)
         {
-            if (!hasFocus)
+            if (!hasFocus && !_routeCheck && !_checkingRoads)
             {
                 CloseStoryUI();
                 FlushInputs();
@@ -299,7 +316,7 @@ namespace ChronoEcho.Presentation
 
         private void OnApplicationPause(bool pauseStatus)
         {
-            if (pauseStatus)
+            if (pauseStatus && !_routeCheck && !_checkingRoads)
             {
                 CloseStoryUI();
                 FlushInputs();
@@ -328,24 +345,43 @@ namespace ChronoEcho.Presentation
         {
             if (_engine == null) return;
 
+            if (_inspectAtlas != null) return;
             if (_transit>0) { Ride(); return; }
-            if (_passage != null)
+            if (_crossing)
             {
-                if (Time.unscaledTime >= _passageEnd || WasConfirmPressed() || Gamepad.current?.buttonSouth.wasPressedThisFrame == true)
-                    StartLevelInternal(_passage);
+                _walkTime += Mathf.Min(.05f, Time.unscaledDeltaTime);
+                _crossing = _presenter.WalkAcross(_cameraRig.TargetCamera, _walkTime);
+                if (_routeCheck && _crossing && _walkTime >= .26f && _walkTime-Time.unscaledDeltaTime < .26f)
+                    ScreenCapture.CaptureScreenshot("road-"+Room+".png");
                 return;
             }
             if (_scene.Playing) { UpdateRoomScene(); return; }
             if (_talk==null && UpdateBook()) return;
+            if (_talk==null && (WalkUse() || CityInput())) return;
             if (UpdateConversation()) return;
             PollHotkeys();
-            if (_passage != null || _slotsOpen || _scene.Playing) return;
+            if (_crossing || _slotsOpen || _scene.Playing) return;
             if (_currentView.Mode != GameMode.Paused) SaveVolume();
             PollGameplayInputs();
+            var pw=_engine.GetWorld();
+            if(pw.Pro && _currentView.Mode==GameMode.Playing)
+            {
+                if(KeyDown(_keys[KeySkill1])) pw.CastRequest=1;
+                if(KeyDown(_keys[KeySkill2])) pw.CastRequest=2;
+                if(KeyDown(_keys[KeySkill3])) pw.CastRequest=3;
+                if(KeyDown(_keys[KeySkill4])) pw.CastRequest=4;
+            }
+            if (_checkingRoads)
+            {
+                _heldMoveX=_roadDirection;
+                _heldMoveY=_roadDrop ? 1 : 0;
+                _heldJump=_roadDirection<0 && !_roadDrop;
+                if (_roadJump || _roadDrop) { _pendingJump=true; }
+            }
 
             float dt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.1f);
             bool checkpointRetry = _retry;
-            EngineTickResult tickRes = _routeCheck ? _engine.Tick(.05,RouteInput) : _engine.Tick(dt, ConsumeInputForTick);
+            EngineTickResult tickRes = _duel ? _engine.Tick(.05,DuelInput) : _routeCheck ? _engine.Tick(_module ? dt : .05,RouteInput) : _engine.Tick(dt, ConsumeInputForTick);
             _lastAlpha = tickRes.Alpha;
             SyncRing();
             bool wasDead = _currentView.Player != null && !_currentView.Player.Alive;
@@ -368,6 +404,7 @@ namespace ChronoEcho.Presentation
                     _audio.PlayEvent(tickRes.Events[i]);
                     ShowFeedback(tickRes.Events[i]);
                     var kind=tickRes.Events[i].Type;
+                    if (OnRoad && (kind==GameEventType.Checkpoint || kind==GameEventType.EnemyDie)) SaveChapter();
                     if ((kind==GameEventType.Checkpoint && FireStory(StorySignal.Checkpoint)) ||
                         (kind==GameEventType.BossDie && FireStory(StorySignal.BossDown))) SaveChapter();
                 }
@@ -392,7 +429,8 @@ namespace ChronoEcho.Presentation
                     _noticeUntil = _currentView.Tick + 240;
                 }
             }
-            if (_currentView.Cleared && !_clearHandled && Campaign && _chapter.Extension==2 && _chapter.Index<4 && !_landed)
+            if (OnRoad && !_currentView.Cleared && TryRoadExit()) return;
+            if (_module && _currentView.Cleared && !_clearHandled && Campaign && _chapter.Extension==2 && _chapter.Index<4 && !_landed)
             {
                 _transit=.001f;
                 FlushInputs();
@@ -409,10 +447,22 @@ namespace ChronoEcho.Presentation
                     if (_currentView.ElapsedSec < previous) PlayerPrefs.SetFloat(key,_currentView.ElapsedSec);
                     PlayerPrefs.Save();
                 }
-                FireStory(StorySignal.Exit);
-                if (!_module && Campaign && Room=="prologue-home") { SaveChapter(); StartLevelInternal(_chapter.BuildRoom()); return; }
+                if (!OnRoad || !Roads.Get(Room).Cleared) FireStory(StorySignal.Exit);
+                if (OnRoad)
+                {
+                    RecordRoad();
+                    Roads.CityEntry=0;
+                    Roads.FromEast = Roads.Upper = false;
+                    Roads.TravelHp = 0;
+                }
+                if (!_module && Campaign && Room=="prologue-home") { SaveChapter(); BeginPassage(); return; }
                 if (!_module && _chapter != null && _chapter.Advance(_currentView,_enterTrial))
                 {
+                    if (!_chapter.Trial && _save!=null)
+                    {
+                        Roads.FromEast=Roads.Upper=false;
+                        Roads.TravelHp=Roads.Get(_chapter.RoomId).Cleared ? _currentView.Player.Hp : 0;
+                    }
                     SaveChapter();
                     BeginPassage();
                     return;
@@ -422,6 +472,8 @@ namespace ChronoEcho.Presentation
             }
 
             _presenter.Present(_currentView, _lastAlpha, dt, tickRes.Events, _cameraRig);
+            _presenter.ShowPulse(_engine.GetWorld(),_currentView,_audio.Muted?0:_audio.Volume);
+            _presenter.RenderPortals(_currentView, OnRoad ? Roads : null, OnRoad && PumpReady);
             _cameraRig.UpdateCamera(_currentView, _lastAlpha, dt);
 
             _telemetryCounter++;
@@ -519,7 +571,8 @@ namespace ChronoEcho.Presentation
                 AimY = aimY,
             };
 
-            // One-shot edges consumed strictly once
+            // Release the automated down+jump chord only after a physics step reads both.
+            if (_checkingRoads) _roadJump=_roadDrop=false;
             _pendingJump = false;
             _pendingDash = false;
             _pendingSlash = false;
@@ -531,8 +584,27 @@ namespace ChronoEcho.Presentation
         private void PollHotkeys()
         {
             if (_binding >= 0) { CaptureBinding(); return; }
+            if (_keybindOpen)
+            {
+                if (KeyDown(Key.Escape)) _keybindOpen = false;
+                return;
+            }
             if (_currentView.Mode == GameMode.Title)
             {
+                if (KeyDown(Key.K)) { _keybindOpen = true; return; }
+                if (_titlePage != TitleMenuPage.Main)
+                {
+                    if (KeyDown(Key.Escape)) { _titlePage = TitleMenuPage.Main; return; }
+                    if (_titlePage == TitleMenuPage.Modes)
+                    {
+                        int d = GetPressedStageDigit();
+                        if (d >= 1 && d <= BuiltinLevels.BuiltinStages.Count) { _selectedStageIndex = d - 1; return; }
+                        if (WasConfirmPressed() || KeyDown(Key.P)) { StartSelectedBuiltinStage(); return; }
+                        if (KeyDown(Key.T)) { StartTraining(); return; }
+                        if (KeyDown(Key.Y)) { _levelOrigin = "training"; StartLevelInternal(BuiltinLevels.HuntYard()); return; }
+                    }
+                    return;
+                }
                 if (KeyDown(Key.H)) { _archiveOpen = !_archiveOpen; return; }
                 if (_archiveOpen)
                 {
@@ -548,6 +620,11 @@ namespace ChronoEcho.Presentation
             {
                 if (_chapter.Trial && _chapter.LeaveTrial())
                 {
+                    if (!_chapter.Trial && _save!=null)
+                    {
+                        Roads.FromEast=Roads.Upper=false;
+                        Roads.TravelHp=Roads.Get(_chapter.RoomId).Cleared ? _currentView.Player.Hp : 0;
+                    }
                     SaveChapter();
                     BeginPassage();
                 }
@@ -574,6 +651,19 @@ namespace ChronoEcho.Presentation
                 if (_levelOrigin == "builtin" && _selectedStageIndex + 1 < BuiltinLevels.BuiltinStages.Count)
                 { _selectedStageIndex++; StartSelectedBuiltinStage(); }
                 else ReturnToTitle();
+                return;
+            }
+            if (KeyDown(Key.F1))
+            {
+                _skillsGuideOpen = !_skillsGuideOpen;
+                if (_skillsGuideOpen) _keybindOpen = false;
+                FlushInputs();
+                return;
+            }
+            if (_skillsGuideOpen && KeyDown(Key.Escape))
+            {
+                _skillsGuideOpen = false;
+                FlushInputs();
                 return;
             }
             if (WasF2Pressed())
@@ -676,22 +766,20 @@ namespace ChronoEcho.Presentation
             _attackHeld = Held(_keys[2]) || Held(Key.C) || pad?.buttonWest.isPressed == true ||
                 (Mouse.current?.leftButton.isPressed == true && Mouse.current.position.ReadValue().y < Screen.height - 64);
             var move = pad == null ? Vector2.zero : pad.leftStick.ReadValue() + pad.dpad.ReadValue();
-            _heldMoveX = Mathf.Clamp(move.x + (Held(Key.D) || Held(Key.RightArrow) ? 1 : 0)
-                - (Held(Key.A) || Held(Key.LeftArrow) ? 1 : 0), -1, 1);
-            _heldMoveY = Mathf.Clamp(-move.y + (Held(Key.S) || Held(Key.DownArrow) ? 1 : 0)
-                - (Held(Key.W) || Held(Key.UpArrow) ? 1 : 0), -1, 1);
-            _heldJump = Held(_keys[0]) || Held(Key.Z) || Held(Key.K) || pad?.buttonSouth.isPressed == true;
-            _pendingJump |= Down(_keys[0]) || Down(Key.Z) || Down(Key.K) || pad?.buttonSouth.wasPressedThisFrame == true;
-            _pendingDash |= Down(_keys[1]) || Down(Key.RightShift) || Down(Key.L) || Down(Key.X) || pad?.buttonEast.wasPressedThisFrame == true;
-            _pendingSlash |= Down(_keys[2]) || Down(Key.C) || pad?.buttonWest.wasPressedThisFrame == true ||
+            _heldMoveX = Mathf.Clamp(move.x + (Held(_keys[KeyRight]) || Held(Key.RightArrow) ? 1 : 0)
+                - (Held(_keys[KeyLeft]) || Held(Key.LeftArrow) ? 1 : 0), -1, 1);
+            _heldMoveY = Mathf.Clamp(-move.y + (Held(_keys[KeyDownAct]) || Held(Key.DownArrow) ? 1 : 0)
+                - (Held(_keys[KeyUp]) || Held(Key.UpArrow) ? 1 : 0), -1, 1);
+            _heldJump = Held(_keys[KeyJump]) || pad?.buttonSouth.isPressed == true;
+            _pendingJump |= Down(_keys[KeyJump]) || pad?.buttonSouth.wasPressedThisFrame == true;
+            _pendingDash |= Down(_keys[KeyDash]) || pad?.buttonEast.wasPressedThisFrame == true;
+            _pendingSlash |= Down(_keys[KeySlash]) || pad?.buttonWest.wasPressedThisFrame == true ||
                 click;
-            _pendingFreeze |= Down(Key.F) || pad?.rightShoulder.wasPressedThisFrame == true;
-            _pendingCancel |= Down(Key.V) || pad?.leftShoulder.wasPressedThisFrame == true;
-            _pendingEcho |= Down(_keys[3]) || Down(Key.U) || Down(Key.Q) || pad?.buttonNorth.wasPressedThisFrame == true;
+            _pendingFreeze |= Down(_keys[KeyFreeze]) || pad?.rightShoulder.wasPressedThisFrame == true;
+            _pendingCancel |= Down(_keys[KeyCancelEcho]) || pad?.leftShoulder.wasPressedThisFrame == true;
+            _pendingEcho |= Down(_keys[KeyEcho]) || pad?.buttonNorth.wasPressedThisFrame == true;
         }
 
-        private readonly Key[] _keys = { Key.Space, Key.LeftShift, Key.J, Key.E };
-        private readonly string[] _actions = { "跳跃", "冲刺", "斩击", "残影" };
         private int _binding = -1;
         private bool _retry, _attackHeld;
 
@@ -705,31 +793,6 @@ namespace ChronoEcho.Presentation
             _audio.StopVoices();
         }
 
-        private static bool Bindable(Key k) =>
-            k == Key.Space || k == Key.LeftShift ||
-            ((int)k >= (int)Key.A && (int)k <= (int)Key.Z && !"WASDZKLXCUQMRPFGV".Contains(k.ToString()));
-
-        private void CaptureBinding()
-        {
-            var kb = Keyboard.current;
-            if (kb == null || KeyDown(Key.Escape)) { _binding = -1; return; }
-            foreach (var key in kb.allKeys)
-            {
-                var k = key.keyCode;
-                if (Bindable(k))
-                {
-                    if (!KeyDown(k)) continue;
-                    if (Array.IndexOf(_keys, k) < 0)
-                    {
-                        _keys[_binding] = k;
-                        PlayerPrefs.SetInt("CE.Key" + _binding, (int)k);
-                    }
-                    _binding = -1;
-                    return;
-                }
-            }
-        }
-
         private static bool WasF2Pressed()
         {
 #if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
@@ -739,23 +802,9 @@ namespace ChronoEcho.Presentation
 #endif
         }
 
-        private static bool WasMutePressed()
-        {
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-            return Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame;
-#else
-            return Input.GetKeyDown(KeyCode.M);
-#endif
-        }
+        private bool WasMutePressed() => KeyDown(_keys[KeyMute]);
 
-        private static bool WasRestartPressed()
-        {
-#if ENABLE_INPUT_SYSTEM && !ENABLE_LEGACY_INPUT_MANAGER
-            return Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame;
-#else
-            return Input.GetKeyDown(KeyCode.R);
-#endif
-        }
+        private bool WasRestartPressed() => KeyDown(_keys[KeyRestart]);
 
         private static bool WasPausePressed()
         {
@@ -885,36 +934,21 @@ namespace ChronoEcho.Presentation
         }
 
         private float _arrival;
-        private float _passageEnd;
-        private LevelData _passage;
+        private bool _crossing;
+        private float _walkTime;
         private static readonly string[] PassageRoutes = {
             "沿屋脊下到藏书井", "顺着摆轴下降到铸造层",
             "乘吊台升上高架", "穿过镜廊，踏上圣堂石阶"
         };
 
-        private void BeginPassage()
+        private void BeginPassage(bool left=false, bool upper=false)
         {
             FlushInputs();
-            _passage = _chapter.BuildRoom();
-            bool crossing = ChapterRun.Zone(_currentView.Level.Id) != _chapter.Index;
-            _passageEnd = Time.unscaledTime + (crossing ? 1.25f : .38f);
-        }
-
-        private void DrawPassage()
-        {
-            int previous = ChapterRun.Zone(_currentView.Level.Id);
-            bool crossing = previous != _chapter.Index;
-            float remaining = _passageEnd - Time.unscaledTime;
-            float elapsed = (crossing ? 1.25f : .38f) - remaining;
-            Color saved = GUI.color;
-            GUI.color = new Color(1,1,1,Mathf.Clamp01(elapsed*6));
-            float x = Screen.width*.5f, y = Screen.height*.5f;
-            GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),_texBgDark);
-            GUI.DrawTexture(new Rect(x-36,y-96,72,72), crossing ? Art02.Tex("M1_"+Devices[previous]) : Art02.Tex("Chapter_Gate_1_" + Mathf.Clamp((int)(elapsed*18),0,5)));
-            GUI.Label(new Rect(0,y-16,Screen.width,40), DistrictNames[_chapter.Index]+"  /  "+_passage.Name, _titleStyle);
-            if (crossing)
-                GUI.Label(new Rect(0,y+33,Screen.width,26),PassageRoutes[previous]+"     ·     空格跳过",_subtitleStyle);
-            GUI.color = saved;
+            var next = _chapter.BuildRoom();
+            _presenter.KeepWestBank(_currentView.Level, next, _cameraRig.TargetCamera,left,upper);
+            StartLevelInternal(next);
+            _walkTime = 0;
+            _crossing = _presenter.StartWalk(_currentView, _cameraRig.TargetCamera);
         }
 
         private void PracticeBoss()
@@ -1031,10 +1065,11 @@ namespace ChronoEcho.Presentation
             if (_currentView == null) return;
             EnsureGuiStyles();
 
+            if (_inspectAtlas != null) { DrawEnemySheets(); return; }
             if (_transit>0) { DrawRide(); return; }
             if (_slotsOpen || _journal) { DrawBook(); return; }
             if (_scene.Playing) { DrawRoomScene(); return; }
-            if (_passage != null) { DrawPassage(); return; }
+            if (_crossing) return;
             if (_saveFailed && _chapter!=null)
                 GUI.Label(new Rect(20,Screen.height-44,520,30),"自动保存失败 · 请检查存储空间并从日志重试",_headerStyle);
             DrawRing();
@@ -1051,9 +1086,16 @@ namespace ChronoEcho.Presentation
                 {
                     DrawTopHudBar();
                     DrawBossBar();
+                    DrawCity();
+                    DrawPuzzleOverlay();
+                    DrawPro();
                 }
 
-                if (mode == GameMode.Paused)
+                if (_skillsGuideOpen)
+                {
+                    DrawSkillsGuideModal();
+                }
+                else if (mode == GameMode.Paused)
                 {
                     var oldMatrix = GUI.matrix;
                     float factor = Mathf.Min(1.6f, Screen.width / 480f, Screen.height / 530f);
@@ -1076,115 +1118,62 @@ namespace ChronoEcho.Presentation
         private void DrawTitleScreen()
         {
             if (Screen.width <= 0 || Screen.height <= 0) return;
-            const float w = 1160f;
-            const float h = 540f;
-            float scale = Mathf.Min(1.6f, Screen.width / (w + 24f), Screen.height / (h + 24f));
-            Matrix4x4 previous = GUI.matrix;
-            GUIUtility.ScaleAroundPivot(new Vector2(scale, scale), new Vector2(Screen.width, Screen.height) * 0.5f);
-            Rect box = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
+            DrawTitleBackdrop();
 
-            GUI.DrawTexture(box, _texBgDark);
-            GUILayout.BeginArea(new Rect(box.x + 18f, box.y + 16f, box.width - 36f, box.height - 32f));
+            int viewKey = _skillsGuideOpen ? 6 : _keybindOpen ? 5 : _archiveOpen ? 4 : (int)_titlePage + 1;
+            float fade = BeginMenuFade(viewKey);
+            Color savedColor = GUI.color;
+            GUI.color = new Color(savedColor.r, savedColor.g, savedColor.b, savedColor.a * fade);
+
+            if (_skillsGuideOpen)
+            {
+                DrawSkillsGuideModal();
+                GUI.color = savedColor;
+                return;
+            }
+
+            if (_keybindOpen)
+            {
+                DrawKeybindsModal();
+                GUI.color = savedColor;
+                return;
+            }
 
             if (_archiveOpen)
             {
+                const float aw = 1120f;
+                const float ah = 540f;
+                float ascale = Mathf.Min(1.5f, Screen.width / (aw + 28f), Screen.height / (ah + 28f));
+                Matrix4x4 prev = GUI.matrix;
+                GUI.matrix = Matrix4x4.identity;
+                GUIUtility.ScaleAroundPivot(new Vector2(ascale, ascale), new Vector2(Screen.width, Screen.height) * 0.5f);
+                Rect abox = new Rect((Screen.width - aw) * 0.5f, (Screen.height - ah) * 0.5f, aw, ah);
+                GUI.DrawTexture(abox, _texGlassPanel);
+                DrawFrame(abox, "UI_Panel_1_1");
+                GUILayout.BeginArea(new Rect(abox.x + 22f, abox.y + 18f, abox.width - 44f, abox.height - 34f));
                 DrawArchive();
                 GUILayout.EndArea();
-                GUI.matrix = previous;
+                GUI.matrix = prev;
+                GUI.color = savedColor;
                 return;
             }
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("CHRONO-ECHO // 时序回响", _titleStyle);
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button($"存档 0{_slot+1}  [Tab]",_buttonStyle,GUILayout.Width(176),GUILayout.Height(38))) OpenSlots();
-            if (GUILayout.Button("钟城档案与试炼 [H]",_buttonStyle,GUILayout.Width(220),GUILayout.Height(38))) _archiveOpen=true;
-            GUILayout.EndHorizontal();
-            GUILayout.Label("第一章 · 下城 · 东环子钟区   /   五区十九室 + 五项试炼     1–5 单区选择    Y 猎场    B 首领练习    N 继续章节", _subtitleStyle);
-            GUILayout.Space(14f);
 
-            // Built-in stage cards
-            GUILayout.BeginHorizontal();
-            IReadOnlyList<LevelData> stages = BuiltinLevels.BuiltinStages;
-            for (int i = 0; i < stages.Count; i++)
+            if (_titlePage == TitleMenuPage.Modes)
             {
-                LevelData st = stages[i];
-                bool selected = i == _selectedStageIndex;
-                StageRecord rec = null;
-                if (_saveData != null && _saveData.Stages != null)
-                {
-                    _saveData.Stages.TryGetValue(st.Id, out rec);
-                }
-
-                Color prevBg = GUI.backgroundColor;
-                GUI.backgroundColor = selected ? ProceduralPixelArtFactory.HeroCyan : Color.white;
-                GUILayout.BeginVertical(_cardStyle, GUILayout.Width(220f), GUILayout.Height(196f));
-                GUI.backgroundColor = prevBg;
-
-                GUILayout.Label("STAGE 0" + (i + 1), _headerStyle);
-                GUILayout.Label(st.Name, _labelStyle);
-                GUILayout.Label(st.Subtitle, _monoStyle);
-                GUILayout.Space(4f);
-                GUILayout.Label("目标时间: " + st.ParTimeSec.ToString("F0") + "s", _labelStyle);
-
-                if (rec != null)
-                {
-                    GUILayout.Label("标准最佳: " + rec.BestRank + " · " + rec.BestTimeSec.ToString("F2") + "s", _monoStyle);
-                    GUILayout.Label("弹反: " + rec.BestParries + (rec.Deathless ? " · 零死亡" : string.Empty), _monoStyle);
-                }
-                else
-                {
-                    GUILayout.Label("尚未通关", _labelStyle);
-                }
-
-                GUILayout.FlexibleSpace();
-                if (GUILayout.Button(selected ? "已选中" : "选择关卡", _buttonStyle, GUILayout.Height(24f)))
-                {
-                    _selectedStageIndex = i;
-                }
-                GUILayout.EndVertical();
+                DrawModesSubmenu();
+                GUI.color = savedColor;
+                return;
             }
-            GUILayout.EndHorizontal();
 
-            GUILayout.Space(12f);
-            GUILayout.BeginHorizontal();
-            for (int i = 0; i < ChallengeLabels.Length; i++)
+            if (_titlePage == TitleMenuPage.Settings)
             {
-                var challenge = (ChallengeModifier)i;
-                var style = challenge == _selectedChallenge ? _accentButtonStyle : _buttonStyle;
-                if (GUILayout.Button(ChallengeLabels[i], style, GUILayout.Height(32f)))
-                    _selectedChallenge = challenge;
+                DrawSettingsSubmenu();
+                GUI.color = savedColor;
+                return;
             }
-            GUILayout.EndHorizontal();
-            GUILayout.Space(16f);
 
-            GUILayout.BeginHorizontal();
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button("新周目  [Enter / Space]", _accentButtonStyle, GUILayout.Width(210f), GUILayout.Height(40f)))
-            {
-                StartChapter();
-            }
-            if ((_status[_slot]==SlotStatus.Ready || _status[_slot]==SlotStatus.Backup) && GUILayout.Button("继续 [N]", _buttonStyle, GUILayout.Width(100), GUILayout.Height(40))) ContinueChapter();
-            if (GUILayout.Button("单区练习 [P]", _buttonStyle, GUILayout.Width(134), GUILayout.Height(40))) StartSelectedBuiltinStage();
-            GUILayout.Space(12f);
-            if (GUILayout.Button(_showXRay ? "关闭透视 [F2]" : "技术透视 [F2]", _buttonStyle, GUILayout.Width(130f), GUILayout.Height(40f)))
-            {
-                ShowXRay = !ShowXRay;
-            }
-            GUILayout.Space(8f);
-            if (GUILayout.Button(_audio.Muted ? "静音: 开 [M]" : "静音: 关 [M]", _buttonStyle, GUILayout.Width(115f), GUILayout.Height(40f)))
-            {
-                ToggleMute();
-            }
-            if (GUILayout.Button("训练场 [T]", _buttonStyle, GUILayout.Width(120), GUILayout.Height(40))) StartTraining();
-            if (GUILayout.Button("退出", _buttonStyle, GUILayout.Width(90), GUILayout.Height(40))) Application.Quit();
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-
-            GUILayout.FlexibleSpace();
-            GUILayout.Label($"A/D 移动   ·   {_keys[0]} 跳跃   ·   {_keys[1]} 冲刺   ·   {_keys[2]} 斩击与弹反   ·   {_keys[3]} 残影   ·   Esc 设置   ·   R 重开   ·   F2 透视", _subtitleStyle);
-
-            GUILayout.EndArea();
-            GUI.matrix = previous;
+            DrawCleanMainMenu();
+            GUI.color = savedColor;
         }
 
         private int _strikeUntil;
@@ -1282,6 +1271,10 @@ namespace ChronoEcho.Presentation
             var p = _currentView.Player;
             var e = _currentView.Echo;
             if (p == null) return;
+            if (p.EchoState == EchoState.Recording)
+            {
+                DrawEchoRecordingVignette(p);
+            }
             var previous = GUI.matrix;
             float scale = Mathf.Min(Screen.width / 1120f, Screen.height / 630f);
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
@@ -1347,11 +1340,6 @@ namespace ChronoEcho.Presentation
             }
             else if (!_module && _chapter != null && _chapter.Extension == 2)
                 GUI.Label(new Rect(20,126,510,30),_enterTrial?"出口通往试炼 · G / R3 取消":"G / R3 选择支线 · "+ChapterRun.TrialNames[_chapter.Index],_labelStyle);
-            if (_currentView.Level.Id=="knight" && _currentView.Enemies.Count>0 && _currentView.Enemies[0].Alive)
-            {
-                var knight = _currentView.Enemies[0];
-                GUI.Label(new Rect(width/2-140,108,280,26),$"摆锤骑士   {knight.Hp}/{knight.MaxHp}   "+(knight.Stunned?"失衡":knight.Telegraph>0 && knight.Sweeping?"横扫":knight.Hp<=12?"双重震波":"重甲"),_headerStyle);
-            }
             if (ratio > 0) GUI.DrawTexture(new Rect(432, 32, 178 * Mathf.Clamp01(ratio), 7), Art02.Tex("HUD_2_2"));
             GUI.Label(new Rect(654, 10, 110, 28), $"{_currentView.ElapsedSec + (_chapter?.Seconds ?? 0):F2} 秒", _labelStyle);
             GUI.Label(new Rect(758, 10, 142, 28), $"弹反 {_currentView.ParryCount + (_chapter?.Parries ?? 0)}   死亡 {_currentView.DeathCount + (_chapter?.Deaths ?? 0)}", _labelStyle);
@@ -1363,6 +1351,7 @@ namespace ChronoEcho.Presentation
                     GUI.Label(new Rect(0,Screen.height-86,Screen.width,30),PassageRoutes[_chapter.Index]+"  →  "+DistrictNames[_chapter.Index+1],_subtitleStyle);
             }
             string tip = _currentView.Tick < _noticeUntil ? _notice : NearbyHint(p);
+            if (OnRoad && _currentView.Tick >= _noticeUntil) tip = RoadHint() ?? tip;
             if (_hintsEnabled && _currentView.Tick >= _noticeUntil && _currentView.DeathCount >= 2 && p.Alive &&
                 _currentView.Level.Id == "stage-5" && p.X < 12 * GameConstants.TileSize)
                 tip = $"站定按 {_keys[3]}，稍等再按 {_keys[3]}，按 {_keys[0]} 落到残影头上";
@@ -1434,34 +1423,163 @@ namespace ChronoEcho.Presentation
             }
         }
 
+        private void DrawEchoRecordingVignette(PlayerView p)
+        {
+            if (_presenter != null && _presenter.ReduceFlash) return;
+            float pulse = 0.20f + 0.12f * Mathf.Sin(Time.unscaledTime * 8.5f);
+            float sw = Screen.width, sh = Screen.height;
+            Color prev = GUI.color;
+
+            // Crisp outer cyan chrono-film edge frame
+            GUI.color = new Color(0.18f, 0.92f, 1.0f, pulse);
+            const float edge = 5f;
+            GUI.DrawTexture(new Rect(0f, 0f, sw, edge), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(0f, sh - edge, sw, edge), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(0f, edge, edge, sh - edge * 2f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(sw - edge, edge, edge, sh - edge * 2f), Texture2D.whiteTexture);
+
+            // Soft inner cyan glow halo
+            GUI.color = new Color(0.12f, 0.80f, 0.96f, pulse * 0.35f);
+            const float halo = 14f;
+            GUI.DrawTexture(new Rect(edge, edge, sw - edge * 2f, halo), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(edge, sh - edge - halo, sw - edge * 2f, halo), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(edge, edge + halo, halo, sh - (edge + halo) * 2f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(sw - edge - halo, edge + halo, halo, sh - (edge + halo) * 2f), Texture2D.whiteTexture);
+
+            // Subtle bottom-left recording badge
+            float recSec = p.EchoRecordTicks * GameConstants.FixedDtF;
+            GUI.color = new Color(0.04f, 0.10f, 0.16f, 0.78f);
+            Rect badge = new Rect(16f, sh - 36f, 186f, 24f);
+            GUI.DrawTexture(badge, Texture2D.whiteTexture);
+            GUI.color = new Color(0.35f, 0.96f, 1.0f, 0.65f + 0.35f * Mathf.Sin(Time.unscaledTime * 10f));
+            GUI.Label(new Rect(badge.x + 8f, badge.y + 2f, badge.width - 12f, 20f), $"● REC  残影录制  {recSec:F1}s", _monoStyle);
+            GUI.color = prev;
+        }
+
         private void DrawBossBar()
         {
             BossView boss = _currentView.Boss;
-            if (boss == null || !boss.Active || !boss.Alive) return;
+            bool archonAlive = boss != null && boss.Active && boss.Alive;
+            EnemyView knight = (!archonAlive && _currentView.Level != null && _currentView.Level.Id == "knight" &&
+                _currentView.Enemies.Count > 0 && _currentView.Enemies[0].Alive) ? _currentView.Enemies[0] : null;
+            if (!archonAlive && knight == null)
+            {
+                _bossBarLastId = null;
+                return;
+            }
 
-            float w = Mathf.Min(520f, Screen.width - 80f);
-            Rect box = new Rect((Screen.width - w) * 0.5f, Screen.height - 76f, w, 58f);
+            string barId;
+            string title;
+            float fill;
+            bool staggered;
+
+            if (archonAlive)
+            {
+                barId = "archon:" + boss.Id;
+                string status = boss.State switch
+                {
+                    "telegraph_lance" => "长枪蓄力 · 突刺时按 " + KeyLabel(_keys[KeySlash]),
+                    "lance_lunge" => "长枪突刺！",
+                    "telegraph_volley" => "齐射蓄力 · 迎弹斩击",
+                    "volley_fire" => "时序齐射！",
+                    "telegraph_blink" => "瞬步交叉斩 · 蓄力",
+                    "blink_strike" => "瞬步交叉斩！",
+                    "telegraph_orbital" => "星轨齐落 · 蓄力",
+                    "orbital_barrage" => "星轨弹幕！",
+                    "telegraph_spiral" => "螺旋时序新星 · 蓄力",
+                    "spiral_nova" => "螺旋新星！",
+                    "telegraph_tri_thrust" => "三连雷霆枪 · 准备弹反",
+                    "tri_thrust" => "三连突刺！",
+                    "telegraph_sweep" => "圣堂横扫光束 · 跳避",
+                    "sweep_beam" => "时序激光横扫！",
+                    "telegraph_mirage" => "幻影合围 · 蓄力",
+                    "mirage_converge" => "幻影齐聚斩！",
+                    "stagger" => "失衡 · 全力进攻！",
+                    _ => boss.ShieldActive ? "正面有盾 · 绕后或弹反" : "警戒"
+                };
+                title = $"墨骸执行者 ARCHON-0   /   阶段 {boss.Phase}     {status}     {boss.Hp}/{boss.MaxHp}";
+                fill = boss.MaxHp > 0 ? Mathf.Clamp01(boss.Hp / (float)boss.MaxHp) : 0f;
+                staggered = boss.StaggerTimer > 0f;
+            }
+            else
+            {
+                barId = "knight:" + knight.Id;
+                int phase = knight.Hp <= knight.MaxHp / 2 ? 2 : 1;
+                string status = knight.Stunned ? "失衡 · 破甲进攻！" : knight.Zhou switch
+                {
+                    EnemyEntity.ZhouAction.CycloneWindup => "旋风冲斩 · 蓄力",
+                    EnemyEntity.ZhouAction.CycloneDash => "旋风突进！",
+                    EnemyEntity.ZhouAction.MeteorWindup or EnemyEntity.ZhouAction.MeteorLeap => "陨星跃击 · 闪避！",
+                    EnemyEntity.ZhouAction.MeteorCrash => "陨星震地！",
+                    EnemyEntity.ZhouAction.BoomerangWindup or EnemyEntity.ZhouAction.BoomerangThrow => "飞刃回旋镖！",
+                    EnemyEntity.ZhouAction.LanternWindup or EnemyEntity.ZhouAction.LanternRain => "提灯火雨！",
+                    EnemyEntity.ZhouAction.TremorWindup or EnemyEntity.ZhouAction.TremorSlam => "震地三连浪！",
+                    EnemyEntity.ZhouAction.BullWindup or EnemyEntity.ZhouAction.BullCharge => "重铠蛮牛冲锋！",
+                    EnemyEntity.ZhouAction.SweepWindup => "大范围横扫 · 跳避",
+                    EnemyEntity.ZhouAction.SlamWindup => "重锤砸地 · 准备躲避",
+                    EnemyEntity.ZhouAction.InterceptWindup or EnemyEntity.ZhouAction.InterceptLunge => "截击突刺！",
+                    EnemyEntity.ZhouAction.HighWindup or EnemyEntity.ZhouAction.HighLunge => "对空截杀！",
+                    _ => phase == 2 ? "狂暴二阶段 · 双重震波" : "重甲巡戒"
+                };
+                title = $"摆锤骑士   /   阶段 {phase}     {status}     {knight.Hp}/{knight.MaxHp}";
+                fill = knight.MaxHp > 0 ? Mathf.Clamp01(knight.Hp / (float)knight.MaxHp) : 0f;
+                staggered = knight.Stunned;
+            }
+
+            // Smooth delayed white damage-trail bar
+            if (_bossBarLastId != barId || fill > _bossBarGhostRatio)
+            {
+                _bossBarLastId = barId;
+                _bossBarGhostRatio = fill;
+                _bossBarLastFill = fill;
+                _bossBarHoldTimer = 0f;
+            }
+            else
+            {
+                if (fill < _bossBarLastFill - 0.001f)
+                {
+                    _bossBarLastFill = fill;
+                    _bossBarHoldTimer = 0.16f;
+                }
+                if (Event.current.type == EventType.Repaint && _bossBarGhostRatio > fill)
+                {
+                    if (_bossBarHoldTimer > 0f)
+                        _bossBarHoldTimer = Mathf.Max(0f, _bossBarHoldTimer - Time.unscaledDeltaTime);
+                    else
+                        _bossBarGhostRatio = Mathf.MoveTowards(_bossBarGhostRatio, fill, Time.unscaledDeltaTime * 0.45f);
+                }
+            }
+
+            float w = Mathf.Min(560f, Screen.width - 80f);
+            float bottomOffset = ProEdition ? 104f : 78f;
+            Rect box = new Rect((Screen.width - w) * 0.5f, Screen.height - bottomOffset, w, 60f);
             GUI.DrawTexture(box, _texBgDark);
 
-            string status = boss.State switch
-            {
-                "telegraph_lance" => "长枪蓄力 · 突刺时按 " + _keys[2],
-                "lance_lunge" => "突刺！",
-                "telegraph_volley" => "齐射蓄力 · 迎弹斩击",
-                "volley_fire" => "齐射",
-                "stagger" => "失衡 · 进攻",
-                _ => boss.ShieldActive ? "正面有盾 · 绕后" : "警戒"
-            };
-            string title = $"墨骸执行者   /   阶段 {boss.Phase}     {status}     {boss.Hp}/{boss.MaxHp}";
+            GUI.Label(new Rect(box.x + 12f, box.y + 6f, box.width - 24f, 22f), title, _headerStyle);
 
-            GUI.Label(new Rect(box.x + 12f, box.y + 6f, box.width - 24f, 20f), title, _headerStyle);
-
-            Rect track = new Rect(box.x + 12f, box.y + 30f, box.width - 24f, 16f);
-            GUI.DrawTexture(new Rect(box.x - 50, box.y, 48, 56), Art02.Tex("HUD_3_0"), ScaleMode.ScaleToFit);
+            Rect track = new Rect(box.x + 12f, box.y + 32f, box.width - 24f, 16f);
+            GUI.DrawTexture(new Rect(box.x - 50, box.y + 1f, 48, 56), Art02.Tex("HUD_3_0"), ScaleMode.ScaleToFit);
             GUI.DrawTexture(track, _texBarTrack);
-            float fill = boss.MaxHp > 0 ? Mathf.Clamp01(boss.Hp / (float)boss.MaxHp) : 0f;
-            Texture2D fillTex = boss.StaggerTimer > 0f ? _texAmber : Art02.Tex("HUD_3_2");
+
+            // White delayed damage-trail layer behind active HP bar
+            if (_bossBarGhostRatio > fill + 0.002f)
+            {
+                Color prev = GUI.color;
+                GUI.color = new Color(1.0f, 0.96f, 0.88f, 0.88f);
+                GUI.DrawTexture(new Rect(track.x, track.y, track.width * _bossBarGhostRatio, track.height), Texture2D.whiteTexture);
+                GUI.color = prev;
+            }
+
+            Texture2D fillTex = staggered ? _texAmber : Art02.Tex("HUD_3_2");
             GUI.DrawTexture(new Rect(track.x, track.y, track.width * fill, track.height), fillTex);
+
+            if (_bossBarGhostRatio > fill + 0.004f)
+            {
+                Color prev = GUI.color;
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(track.x + track.width * fill - 1f, track.y, 2f, track.height), Texture2D.whiteTexture);
+                GUI.color = prev;
+            }
         }
 
         // Keep corners fixed in screen units, independent of the source JPEG dimensions.
@@ -1483,16 +1601,25 @@ namespace ChronoEcho.Presentation
 
         private void DrawPauseOverlay()
         {
-            Rect box = new Rect((Screen.width - 456f) * 0.5f, (Screen.height - 514f) * 0.5f, 456f, 514f);
+            if (_keybindOpen)
+            {
+                DrawKeybindsModal();
+                return;
+            }
+            Rect box = new Rect((Screen.width - 456f) * 0.5f, (Screen.height - 548f) * 0.5f, 456f, 548f);
             DrawFrame(box, "UI_Panel_1_1");
             GUILayout.BeginArea(new Rect(box.x + 20f, box.y + 18f, box.width - 40f, box.height - 36f));
 
             GUILayout.Label("时序暂停   /   设置", _headerStyle);
-            GUILayout.BeginHorizontal();
-            for (int i = 0; i < 4; i++)
-                if (GUILayout.Button(_binding == i ? "按新键" : _actions[i] + " " + _keys[i], _buttonStyle, GUILayout.Height(27))) _binding = i;
-            GUILayout.EndHorizontal();
-            GUILayout.Label("下＋跳跃穿平台 · F/G/V 保留 · 手柄 A 跳 B 冲 X 斩 Y 残影", _monoStyle);
+            if (GUILayout.Button("★ 主角神技指南（无限蓝量 · 极短CD） [F1]", _accentButtonStyle, GUILayout.Height(30f)))
+            {
+                _skillsGuideOpen = true;
+            }
+            if (GUILayout.Button("全部键位自定义 (18 项按键均可修改)", _buttonStyle, GUILayout.Height(30f)))
+            {
+                _keybindOpen = true;
+            }
+            GUILayout.Label($"{KeyLabel(_keys[KeyDownAct])}＋{KeyLabel(_keys[KeyJump])} 穿平台 · 全部键位支持自定义与冲突互换", _monoStyle);
             if (GUILayout.Button(_presenter.ReduceFlash ? "减少闪光   开" : "减少闪光   关", _buttonStyle, GUILayout.Height(28)))
             {
                 _presenter.ReduceFlash = !_presenter.ReduceFlash;
@@ -1550,46 +1677,92 @@ namespace ChronoEcho.Presentation
 
         private void DrawVictoryOverlay()
         {
-            Rect box = new Rect((Screen.width - 420f) * 0.5f, (Screen.height - 310f) * 0.5f, 420f, 310f);
+            int expRooms = (_save != null && _save.Current != null && _save.Current.Roads != null && _save.Current.Roads.Rooms != null)
+                ? Mathf.Min(OldCity.TotalWorldRooms, _save.Current.Roads.Rooms.Count) : 0;
+            int expPct = Mathf.RoundToInt(expRooms * 100f / OldCity.TotalWorldRooms);
+            int expFlags = (_save != null && _save.Current != null && _save.Current.Roads != null) ? _save.Current.Roads.CityFlags : 0;
+            int globalSeals = GlobalExploreSeals() | (expFlags & OldCity.AllExploreSealsMask);
+            bool allSeals = (globalSeals & OldCity.AllExploreSealsMask) == OldCity.AllExploreSealsMask;
+            int stations = 0;
+            for (int i = 0; i < OldCity.Stations.Length; i++)
+                if (OldCity.Stations[i].Unlocked(expFlags)) stations++;
+
+            float boxW = _chapter != null ? 510f : 440f;
+            float boxH = _chapter != null ? 412f : 336f;
+            Rect box = new Rect((Screen.width - boxW) * 0.5f, (Screen.height - boxH) * 0.5f, boxW, boxH);
             DrawFrame(box, "UI_Panel_1_2");
-            GUILayout.BeginArea(new Rect(box.x + 22f, box.y + 18f, box.width - 44f, box.height - 36f));
+            GUILayout.BeginArea(new Rect(box.x + 24f, box.y + 20f, box.width - 48f, box.height - 38f));
 
             if (_module)
             {
-                GUILayout.Label("独立试玩完成",_headerStyle);
-                GUILayout.Label(_currentView.Level.Name,_subtitleStyle);
-                GUILayout.Label($"用时 {_currentView.ElapsedSec:F2} 秒    死亡 {_currentView.DeathCount}    弹反 {_currentView.ParryCount}",_labelStyle);
+                GUILayout.Label("独立试玩完成", _headerStyle);
+                GUILayout.Label(_currentView.Level.Name, _subtitleStyle);
+                GUILayout.Label($"用时 {_currentView.ElapsedSec:F2} 秒    死亡 {_currentView.DeathCount}    弹反 {_currentView.ParryCount}", _labelStyle);
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button("重新试玩",_accentButtonStyle,GUILayout.Height(40))) TryModule();
-                if (GUILayout.Button("退出  [Enter]",_buttonStyle,GUILayout.Height(40))) Application.Quit();
+                if (GUILayout.Button("重新试玩", _accentButtonStyle, GUILayout.Height(40))) TryModule();
+                if (GUILayout.Button("退出  [Enter]", _buttonStyle, GUILayout.Height(40))) Application.Quit();
                 GUILayout.EndArea();
                 return;
             }
             if (_chapter != null)
             {
-                GUILayout.Label("第一章完成 · 下城 · 东环子钟区", _headerStyle);
-                GUILayout.Label($"五区总用时  {_chapter.Seconds + _currentView.ElapsedSec:F2} 秒", _subtitleStyle);
-                GUILayout.Label($"死亡  {_chapter.Deaths + _currentView.DeathCount}    弹反  {_chapter.Parries + _currentView.ParryCount}", _labelStyle);
-                GUILayout.Label($"残影弹跳  {_chapter.Bounces + _currentView.EchoBounceCount}    风格分  {_chapter.Style + _currentView.StylePoints}", _labelStyle);
-                int completed=0;
-                for(int i=1;i<=4;i++) if (EastRing.Phase(Story,i)==QuestPhase.Complete) completed++;
-                GUILayout.Label($"东环支线  {completed} / 4    ·    校准齿 C-07    ·    下一站  水银港",_labelStyle);
-                GUILayout.Label($"记忆铜片  {_chapter.Found} / 10    试炼印记  {Convert.ToString(_chapter.Seals,2).Replace("0","").Length} / 5", _labelStyle);
+                bool trueEnding = allSeals || _chapter.Found >= 10;
+                if (trueEnding)
+                {
+                    Color prevCol = GUI.color;
+                    float shimmer = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 3.5f);
+                    GUI.color = new Color(1.0f, 0.88f * shimmer, 0.42f, 1.0f);
+                    GUILayout.Label("✦ 时序归零 · 真结局达成 ✦", _headerStyle);
+                    GUI.color = prevCol;
+                }
+                else
+                {
+                    GUILayout.Label("第一章完成 · 下城 · 东环子钟区", _headerStyle);
+                }
+
+                GUILayout.Label($"五区总用时  {_chapter.Seconds + _currentView.ElapsedSec:F2} 秒    ·    风格分  {_chapter.Style + _currentView.StylePoints}", _subtitleStyle);
+                GUILayout.Label($"死亡  {_chapter.Deaths + _currentView.DeathCount}    弹反  {_chapter.Parries + _currentView.ParryCount}    残影弹跳  {_chapter.Bounces + _currentView.EchoBounceCount}", _labelStyle);
+                int completed = 0;
+                for (int i = 1; i <= 4; i++) if (EastRing.Phase(Story, i) == QuestPhase.Complete) completed++;
+                GUILayout.Label($"东环支线  {completed} / 4    ·    记忆铜片  {_chapter.Found} / 10    ·    试炼印记  {Convert.ToString(_chapter.Seals, 2).Replace("0", "").Length} / 5", _labelStyle);
+                GUILayout.Label($"全城探索  {expRooms} / {OldCity.TotalWorldRooms} 房 ({expPct}%)    ·    钟声驿站  {stations} / 3", _labelStyle);
+                GUILayout.Label($"六探索纪念印记：{OldCity.FormatExploreSeals(globalSeals)}   (★跳跳乐 {OldCity.CountParkourSeals(globalSeals)}/3 · ◆解密 {OldCity.CountPuzzleSeals(globalSeals)}/3)", _monoStyle);
+                GUILayout.Space(8f);
+
+                if (trueEnding)
+                {
+                    Color prevCol = GUI.color;
+                    GUI.color = new Color(0.95f, 0.90f, 0.65f, 0.96f);
+                    GUILayout.Label("「六印同鸣，记忆归位。东环停摆的齿轮再度咬合——\n钟楼的回声不再困于过去，你已亲手走出时序的回环。」", _monoStyle);
+                    GUI.color = prevCol;
+                }
+                else
+                {
+                    GUILayout.Label("下一站：水银港  ·  集齐 10 枚记忆铜片或全部 6 枚探索印记可唤醒【时序归零 · 真结局】", _monoStyle);
+                }
+
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("存档与区域回溯", _accentButtonStyle, GUILayout.Height(34))) { ReturnToTitle(); OpenSlots(); }
+                GUILayout.Space(4f);
                 if (GUILayout.Button("返回标题", _buttonStyle, GUILayout.Height(34))) ReturnToTitle();
                 GUILayout.EndArea();
                 return;
             }
             GUILayout.Label("STAGE CLEAR // 时序同步完成", _headerStyle);
             GUILayout.Label(_currentView.Level != null ? _currentView.Level.Name : string.Empty, _subtitleStyle);
-            GUILayout.Space(10f);
+            GUILayout.Space(8f);
 
             GUILayout.Label("评级 RANK:  " + _currentView.Rank + (_lastClearWasNewBest ? "   ★ NEW BEST!" : string.Empty), _headerStyle);
             GUILayout.Label("通关时间:  " + _currentView.ElapsedSec.ToString("F2") + "s  (目标 " + (_currentView.Level != null ? _currentView.Level.ParTimeSec.ToString("F0") : "0") + "s)", _labelStyle);
             GUILayout.Label("死亡次数:  " + _currentView.DeathCount + "   |   弹反次数:  " + _currentView.ParryCount + "   |   残影弹跳:  " + _currentView.EchoBounceCount, _labelStyle);
 
             GUILayout.Label($"最高连击  ×{_currentView.PeakStyleCombo}    风格分  {_currentView.StylePoints}", _labelStyle);
+            if (_save != null && _save.Current != null && _save.Current.Roads != null)
+            {
+                GUILayout.Label($"全城探索：{expRooms}/{OldCity.TotalWorldRooms} 房 ({expPct}%)   |   六印记：{OldCity.FormatExploreSeals(globalSeals)}", _monoStyle);
+                if (allSeals)
+                    GUILayout.Label("✦ 六探索印记全满 · 已激活【时序归零】真结局资格与全套纪念外观！", _monoStyle);
+            }
             if (_previousBest > 0)
                 GUILayout.Label($"相较此前最佳  {_currentView.ElapsedSec - _previousBest:+0.00;-0.00;0.00} 秒", _labelStyle);
             if (_levelOrigin == "builtin" && _currentView.Challenge != ChallengeModifier.Standard)

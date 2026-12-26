@@ -20,6 +20,10 @@ namespace ChronoEcho.Presentation
         private readonly Dictionary<GameEventType, AudioClip> _clips = new Dictionary<GameEventType, AudioClip>(24);
         private readonly List<AudioSource> _voices = new List<AudioSource>(VoicePoolSize);
         private AudioClip _plateOffClip;
+        private AudioClip[] _chimeNotes;
+        private AudioClip _chimeResetClip, _prismPingClip;
+        private AudioClip _bossMeteorClip, _bossCycloneClip, _bossBlinkClip, _bossOrbitalClip;
+        private AudioClip _whiteSpireBgm, _furnaceDeepBgm;
         private readonly Dictionary<GameEventType, AudioClip> _imported = new Dictionary<GameEventType, AudioClip>();
         private AudioClip _respawn;
         private AudioSource _music, _charging;
@@ -156,6 +160,8 @@ namespace ChronoEcho.Presentation
                 : Twist ? "Protocol_Collapse"
                 : view.Level.Id == "dojo" ? "Clockwork_Dojo"
                 : view.Level.Id == "prologue-home" ? "Prologue_Kettle99"
+                : view.Level.Id == OldCity.WhiteSpire || view.Level.Id == OldCity.ChimeSanctum ? "WhiteSpire_Procedural"
+                : view.Level.Id == OldCity.FurnaceWell || view.Level.Id == OldCity.SlagGauntlet ? "FurnaceDeep_Procedural"
                 : view.Level.Id == "knight" && view.Enemies.Count > 0
                     ? (view.Enemies[0].Alive ? "Furnace_Pursuit" : "Knight_TwelveLamps")
                 : view.Boss != null && view.Boss.Alive ? (view.Boss.Phase == 2 ? "Archon_Overdrive" : "ARCHON_0")
@@ -167,7 +173,12 @@ namespace ChronoEcho.Presentation
             if (_fade > 0 || name == _trackName) return;
             _trackName = name;
             if (!_tracks.TryGetValue(name, out var clip))
-                _tracks[name] = clip = Resources.Load<AudioClip>("Audio/BGM/" + name);
+            {
+                if (name == "WhiteSpire_Procedural") clip = _whiteSpireBgm;
+                else if (name == "FurnaceDeep_Procedural") clip = _furnaceDeepBgm;
+                else clip = Resources.Load<AudioClip>("Audio/BGM/" + name);
+                _tracks[name] = clip;
+            }
             _music.Stop();
             _music.clip = clip;
             if (clip != null) _music.Play();
@@ -185,8 +196,37 @@ namespace ChronoEcho.Presentation
 
             if (ev.Type == GameEventType.PlateToggle)
             {
-                clip = ev.Pressed ? GetClip(GameEventType.PlateToggle) : _plateOffClip;
-                gain = 0.7f;
+                if (ev.Pressed && ev.Id == "ch1" && _chimeNotes != null) { clip = _chimeNotes[0]; gain = 0.95f; }
+                else if (ev.Pressed && ev.Id == "ch2" && _chimeNotes != null) { clip = _chimeNotes[1]; gain = 0.95f; }
+                else if (ev.Pressed && ev.Id == "ch3" && _chimeNotes != null) { clip = _chimeNotes[2]; gain = 1.0f; }
+                else if (ev.Pressed && ev.Id != null && ev.Id.StartsWith("pr") && _prismPingClip != null) { clip = _prismPingClip; gain = 0.95f; }
+                else { clip = ev.Pressed ? GetClip(GameEventType.PlateToggle) : _plateOffClip; gain = 0.7f; }
+            }
+            else if (ev.Type == GameEventType.ShieldBlock && ev.Id != null && ev.Id.StartsWith("ch") && _chimeResetClip != null)
+            {
+                clip = _chimeResetClip;
+                gain = 0.85f;
+            }
+            else if ((ev.Type == GameEventType.HammerSlam || ev.Type == GameEventType.HammerWarn) && ev.Id == "meteor" && _bossMeteorClip != null)
+            {
+                clip = _bossMeteorClip;
+                gain = ev.Type == GameEventType.HammerSlam ? 0.98f : 0.62f;
+                pitch = ev.Type == GameEventType.HammerSlam ? 0.92f : 1.25f;
+            }
+            else if ((ev.Type == GameEventType.HammerSlam || ev.Type == GameEventType.HammerWarn) && (ev.Id == "cyclone" || ev.Id == "bull") && _bossCycloneClip != null)
+            {
+                clip = _bossCycloneClip;
+                gain = 0.92f;
+            }
+            else if (ev.Type == GameEventType.BulletFire && (ev.Id == "blink_cross" || ev.Id == "tri_thrust" || ev.Id == "mirage_converge") && _bossBlinkClip != null)
+            {
+                clip = _bossBlinkClip;
+                gain = 0.88f;
+            }
+            else if (ev.Type == GameEventType.BulletFire && (ev.Id == "orbital" || ev.Id == "sweep_beam" || ev.Id == "spiral_nova") && _bossOrbitalClip != null)
+            {
+                clip = _bossOrbitalClip;
+                gain = 0.82f;
             }
             else
             {
@@ -274,6 +314,88 @@ namespace ChronoEcho.Presentation
             _clips[GameEventType.StageClear] = CreateArpeggio("StageClear", new float[] { 523.25f, 659.25f, 783.99f, 1046.5f, 1318.5f }, 0.095f, WaveKind.Triangle, 0.55f);
             _clips[GameEventType.Checkpoint] = CreateArpeggio("Checkpoint", new float[] { 587.33f, 880f }, 0.085f, WaveKind.Sine, 0.48f);
             _clips[GameEventType.BulletFire] = CreateSweep("BulletFire", 0.08f, 760f, 280f, WaveKind.Square, 0.25f, 0.1f);
+
+            // v2.2.0 Harmonic Resonance Chimes (I=C5, II=G5, III=C6), Prism Ping, Boss 12-Skill SFX & Procedural Room BGM
+            _chimeNotes = new[]
+            {
+                CreateBellNote("Chime1", 523.25f, 0.72f),
+                CreateBellNote("Chime2", 783.99f, 0.78f),
+                CreateBellNote("Chime3", 1046.50f, 0.95f),
+            };
+            _chimeResetClip = CreateSweep("ChimeReset", 0.30f, 210f, 88f, WaveKind.Triangle, 0.55f, 0.22f);
+            _prismPingClip = CreateArpeggio("PrismPing", new float[] { 880f, 1318.5f, 1760f }, 0.08f, WaveKind.Sine, 0.55f);
+            _bossMeteorClip = CreateSweep("BossMeteor", 0.48f, 220f, 44f, WaveKind.Saw, 0.52f, 0.42f);
+            _bossCycloneClip = CreateSweep("BossCyclone", 0.34f, 160f, 620f, WaveKind.Saw, 0.38f, 0.48f);
+            _bossBlinkClip = CreateSweep("BossBlink", 0.22f, 1280f, 310f, WaveKind.Triangle, 0.48f, 0.24f);
+            _bossOrbitalClip = CreateArpeggio("BossOrbital", new float[] { 659.25f, 987.77f, 493.88f }, 0.065f, WaveKind.Square, 0.42f);
+            _whiteSpireBgm = CreateWhiteSpireMusicLoop();
+            _furnaceDeepBgm = CreateFurnaceMusicLoop();
+        }
+
+        private static AudioClip CreateBellNote(string name, float fundamentalHz, float durationSec)
+        {
+            int count = Mathf.RoundToInt(durationSec * SampleRate);
+            float[] samples = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Min(1f, i / 120f) * Mathf.Exp(-t * 3.8f);
+                float val =
+                    0.55f * Mathf.Sin(2f * Mathf.PI * fundamentalHz * t) +
+                    0.28f * Mathf.Sin(2f * Mathf.PI * (fundamentalHz * 2.0f) * t) * Mathf.Exp(-t * 2.5f) +
+                    0.17f * Mathf.Sin(2f * Mathf.PI * (fundamentalHz * 2.756f) * t) * Mathf.Exp(-t * 6.0f);
+                samples[i] = Mathf.Clamp(val * env * 0.9f, -1f, 1f);
+            }
+            AudioClip clip = AudioClip.Create("SFX_" + name, count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateWhiteSpireMusicLoop()
+        {
+            // Ethereal crystalline music-box + organ drone loop (8s seamless, D minor -> A minor -> Bb -> A)
+            const float dur = 8.0f;
+            int count = Mathf.RoundToInt(dur * SampleRate);
+            float[] samples = new float[count];
+            float[] melody = { 587.33f, 698.46f, 880.00f, 698.46f, 523.25f, 659.25f, 783.99f, 659.25f,
+                               466.16f, 587.33f, 698.46f, 587.33f, 440.00f, 554.37f, 659.25f, 880.00f };
+            float[] bass = { 146.83f, 130.81f, 116.54f, 110.00f };
+            float stepDur = dur / melody.Length;
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)SampleRate;
+                int step = Mathf.Min(melody.Length - 1, (int)(t / stepDur));
+                float localT = t - step * stepDur;
+                float mEnv = Mathf.Min(1f, localT * 80f) * Mathf.Exp(-localT * 5.2f);
+                float mHz = melody[step];
+                float chime = (Mathf.Sin(2f * Mathf.PI * mHz * t) * 0.65f + Mathf.Sin(2f * Mathf.PI * mHz * 2f * t) * 0.25f) * mEnv * 0.34f;
+                float bHz = bass[step / 4];
+                float pad = (Mathf.Sin(2f * Mathf.PI * bHz * t) * 0.6f + Mathf.Sin(2f * Mathf.PI * bHz * 1.5f * t) * 0.3f) * 0.20f;
+                samples[i] = Mathf.Clamp(chime + pad, -0.85f, 0.85f);
+            }
+            AudioClip clip = AudioClip.Create("BGM_WhiteSpire", count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateFurnaceMusicLoop()
+        {
+            // Deep industrial forge drone + rhythmic anvil pulse (4s seamless loop)
+            const float dur = 4.0f;
+            int count = Mathf.RoundToInt(dur * SampleRate);
+            float[] samples = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)SampleRate;
+                float beatT = t % 0.5f;
+                float pulse = Mathf.Exp(-beatT * 9f) * Mathf.Sin(2f * Mathf.PI * 65.41f * t) * 0.36f;
+                float drone = (Mathf.Sin(2f * Mathf.PI * 55f * t) * 0.5f + Mathf.Sin(2f * Mathf.PI * 82.41f * t) * 0.3f) * 0.24f;
+                float anvil = (t % 1.0f < 0.14f) ? Mathf.Exp(-(t % 1.0f) * 26f) * Mathf.Sin(2f * Mathf.PI * 311.13f * t) * 0.18f : 0f;
+                samples[i] = Mathf.Clamp(pulse + drone + anvil, -0.85f, 0.85f);
+            }
+            AudioClip clip = AudioClip.Create("BGM_FurnaceDeep", count, 1, SampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
         }
 
         private enum WaveKind

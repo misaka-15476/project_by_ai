@@ -73,7 +73,8 @@ namespace ChronoEcho.Core
             && Seconds >= 0 && !float.IsInfinity(Seconds) && Deaths >= 0 && Parries >= 0
             && Bounces >= 0 && Style >= 0 && Enum.IsDefined(typeof(ChallengeModifier), Challenge);
         private static readonly string[] SideRooms = { "aqueduct", "sync", "forge", "rift" };
-        private string RoomId => Trial ? Trials[Index] : Extension > 0 ? Routes[2*Index+Extension-1] : Annex ? SideRooms[Index] : BuiltinLevels.BuiltinStages[Order[Index]].Id;
+        public string Detour="";
+        public string RoomId => OldCity.Side(Detour) ? Detour : Trial ? Trials[Index] : Extension > 0 ? Routes[2*Index+Extension-1] : Annex ? SideRooms[Index] : BuiltinLevels.BuiltinStages[Order[Index]].Id;
         public int Count => Order.Length;
         public float Seconds;
         public int Deaths;
@@ -243,7 +244,7 @@ namespace ChronoEcho.Core
             },
             enemies: new List<EnemyDef>
             {
-                new EnemyDef { Id = "s1-t1", Kind = EnemyKind.Turret, Tx = 49, Ty = 11, Facing = -1 },
+                new EnemyDef { Id = "s1-t1", SingleShot = true, Kind = EnemyKind.Turret, Tx = 49, Ty = 11, Facing = -1 },
             },
             hints: new List<HintDef>
             {
@@ -309,9 +310,9 @@ namespace ChronoEcho.Core
             },
             enemies: new List<EnemyDef>
             {
-                new EnemyDef { Id = "s2-t1", Kind = EnemyKind.Turret, Tx = 32, Ty = 14, Facing = -1 },
-                new EnemyDef { Id = "s2-t2", Kind = EnemyKind.Turret, Tx = 41, Ty = 14, Facing = -1 },
-                new EnemyDef { Id = "s2-t3", Kind = EnemyKind.Turret, Tx = 51, Ty = 9, Facing = -1 },
+                new EnemyDef { Id = "s2-t1", SingleShot = true, Kind = EnemyKind.Turret, Tx = 32, Ty = 14, Facing = -1 },
+                new EnemyDef { Id = "s2-t2", SingleShot = true, Kind = EnemyKind.Turret, Tx = 41, Ty = 14, Facing = -1 },
+                new EnemyDef { Id = "s2-t3", SingleShot = true, Kind = EnemyKind.Turret, Tx = 51, Ty = 9, Facing = -1 },
             },
             hints: new List<HintDef>
             {
@@ -366,11 +367,11 @@ namespace ChronoEcho.Core
             enemies: new List<EnemyDef>
             {
                 new EnemyDef { Id = "s3-e1", Kind = EnemyKind.Shield, Tx = 14, Ty = 14, PatrolRange = 3, Facing = -1 },
-                new EnemyDef { Id = "s3-t1", Kind = EnemyKind.Turret, Tx = 20, Ty = 11, Facing = -1 },
+                new EnemyDef { Id = "s3-t1", SingleShot = true, Kind = EnemyKind.Turret, Tx = 20, Ty = 11, Facing = -1 },
                 new EnemyDef { Id = "s3-e2", Kind = EnemyKind.Stalker, Tx = 30, Ty = 14, PatrolRange = 4, Facing = -1 },
-                new EnemyDef { Id = "s3-t2", Kind = EnemyKind.Turret, Tx = 35, Ty = 7, Facing = -1 },
+                new EnemyDef { Id = "s3-t2", SingleShot = true, Kind = EnemyKind.Turret, Tx = 35, Ty = 7, Facing = -1 },
                 new EnemyDef { Id = "s3-e3", Kind = EnemyKind.Shield, Tx = 55, Ty = 11, PatrolRange = 2, Facing = -1 },
-                new EnemyDef { Id = "s3-t3", Kind = EnemyKind.Turret, Tx = 59, Ty = 8, Facing = -1 },
+                new EnemyDef { Id = "s3-t3", SingleShot = true, Kind = EnemyKind.Turret, Tx = 59, Ty = 8, Facing = -1 },
             },
             hints: new List<HintDef>
             {
@@ -476,7 +477,7 @@ namespace ChronoEcho.Core
             enemies: new List<EnemyDef>
             {
                 new EnemyDef { Id = "guard", Kind = EnemyKind.Shield, Tx = 39, Ty = 10, Facing = -1, PatrolRange = 2 },
-                new EnemyDef { Id = "gun", Kind = EnemyKind.Turret, Tx = 45, Ty = 10, Facing = -1 },
+                new EnemyDef { Id = "gun", SingleShot = true, Kind = EnemyKind.Turret, Tx = 45, Ty = 10, Facing = -1 },
                 new EnemyDef { Id = "ambush", Kind = EnemyKind.Stalker, Tx = 59, Ty = 10, Facing = -1, PatrolRange = 2 },
                 new EnemyDef { Id = "pursuit", Kind = EnemyKind.Stalker, Tx = 71, Ty = 10, Facing = -1, PatrolRange = 2 },
             },

@@ -1,5 +1,7 @@
 # 《CHRONO-ECHO // 时序回响》Codex 交接文档（Handoff Brief）
 
+> **最新交接** 请先读 [环路试玩版交接](CODEX_HANDOFF_RING.md)。下文保留早期版本背景。
+
 > **交接时间**：2026-12-19
 > **主工程目录**：`E:\Entertainment\game`
 > **美术生产原则**：**所有新增/返修美术母图统一使用网页版 Gemini 生成**（沿用 `docs/ASTRA_ART_AND_UNITY_BLUEPRINT.md` 中的统一色板、纯 `#FF00FF` 底色与网格规范），再经 `tools/slice_atlases.py` 切图并在 `art_raw/_QC/` 做深色底（`#141824`）质检，禁止用程序化几何图形替代正式像素美术。

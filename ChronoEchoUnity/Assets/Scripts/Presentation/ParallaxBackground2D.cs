@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ChronoEcho.Core;
 using UnityEngine;
 
@@ -14,8 +15,13 @@ namespace ChronoEcho.Presentation
         private readonly bool[] _defaultFallback = new bool[4];
         private readonly Sprite[] _zoneFar = new Sprite[5];
         private readonly Sprite[] _zoneNear = new Sprite[5];
+        private readonly Dictionary<string, Sprite> _roomBg = new Dictionary<string, Sprite>();
+        private readonly Dictionary<string, Sprite> _roomSilhouette = new Dictionary<string, Sprite>();
         private Transform _root;
         private int _appliedZone = -1;
+        private string _appliedLevelId = string.Empty;
+        private bool _usingRoomBg;
+        private bool _usingRoomSilhouette;
 
         private static readonly Color[] DefaultTints =
         {
@@ -45,6 +51,39 @@ namespace ChronoEcho.Presentation
                 _zoneNear[z] = Resources.Load<Sprite>("Art/Sliced/V05/" + area + "_Near");
             }
 
+            RegisterRoomBg("prologue-home", "Art/Sliced/Maps/prologue-home/bg_attic");
+            RegisterRoomBg("stage-1", "Art/Sliced/Maps/stage-1/bg_aqueduct");
+            RegisterRoomBg("aqueduct", "Art/Sliced/Maps/aqueduct/bg_pump_station");
+            RegisterRoomBg("canal", "Art/Sliced/Maps/canal/bg_roofs_silhouette");
+            RegisterRoomBg(OldCity.FurnaceWell, "Art/Sliced/Expansion/bg_furnace_well");
+            RegisterRoomBg(OldCity.SpireShaft, "Art/Sliced/Expansion/bg_spire_shaft");
+            RegisterRoomBg(OldCity.PendulumChasm, "Art/Sliced/Expansion/bg_pendulum_chasm");
+            RegisterRoomBg(OldCity.SlagGauntlet, "Art/Sliced/Expansion/bg_slag_gauntlet");
+            RegisterRoomBg(OldCity.WhiteSpire, "Art/Sliced/Expansion/bg_chrono_white_spire");
+            RegisterRoomBg(OldCity.ChronoVault, "Art/Sliced/Puzzles/bg_chrono_vault");
+            RegisterRoomBg(OldCity.PrismChamber, "Art/Sliced/Puzzles/bg_prism_chamber");
+            RegisterRoomBg(OldCity.ChimeSanctum, "Art/Sliced/Puzzles/bg_chime_sanctum");
+
+            RegisterRoomSilhouette("roofs", "Art/Sliced/Maps/roofs/roofs_bg_archive_dome");
+            RegisterRoomSilhouette("sluice-run", "Art/Sliced/Maps/sluice-run/sluice_bg_zipline_stage2");
+            RegisterRoomSilhouette("stage-2", "Art/Sliced/Maps/stage-2/stage_2_bg_dual_rings");
+            RegisterRoomSilhouette("sync", "Art/Sliced/Maps/sync/sync_bg_stacks_archway");
+            RegisterRoomSilhouette("stacks", "Art/Sliced/Maps/stacks/stacks_bg_pendulums_dome");
+            RegisterRoomSilhouette("pendulums", "Art/Sliced/Maps/pendulums/pendulums_bg_foundry_slope");
+            RegisterRoomSilhouette("counterpoint", "Art/Sliced/Maps/counterpoint/counterpoint_bg_archive_to_forge");
+            RegisterRoomSilhouette("stage-3", "Art/Sliced/Maps/stage-3/stage_3_bg_forge_silhouette");
+            RegisterRoomSilhouette("casting", "Art/Sliced/Maps/casting/casting_bg_knight_hall_silhouette");
+            RegisterRoomSilhouette("red-shift", "Art/Sliced/Maps/red-shift/redshift_exit_corridor_silhouette");
+            RegisterRoomSilhouette("stage-5", "Art/Sliced/Maps/stage-5/stage_5_bg_spiral_rift");
+            RegisterRoomSilhouette("rift", "Art/Sliced/Maps/rift/rift_bg_shards_viaduct");
+            RegisterRoomSilhouette("shards", "Art/Sliced/Maps/shards/shards_bg_mirror_ridge");
+            RegisterRoomSilhouette("mirror", "Art/Sliced/Maps/mirror/mirror_bg_stairs_silhouette");
+            RegisterRoomSilhouette("skyline", "Art/Sliced/Maps/skyline/skyline_bg_stairs_silhouette");
+            RegisterRoomSilhouette("stairs", "Art/Sliced/Maps/stairs/stairs_bg_vestry_belfry");
+            RegisterRoomSilhouette("vestry", "Art/Sliced/Maps/vestry/vestry_bg_sanctum_dome");
+            RegisterRoomSilhouette("resonance", "Art/Sliced/Maps/resonance/resonance_bg_sanctum_gate");
+            RegisterRoomSilhouette("stage-4", "Art/Sliced/Maps/stage-4/stage_4_bg_sanctum_apse");
+
             for (int i = 0; i < 4; i++)
             {
                 Sprite sprite = _presenter.Animations.Background(i, out bool fallback);
@@ -63,33 +102,70 @@ namespace ChronoEcho.Presentation
                 }
             }
 
-            ApplyZone(_presenter.CurrentZone);
+            ApplyZone(_presenter.CurrentZone, _presenter.CurrentLevelId);
         }
 
-        private void ApplyZone(int zone)
+        private void RegisterRoomBg(string levelId, string resourcePath)
+        {
+            Sprite s = Resources.Load<Sprite>(resourcePath);
+            if (s != null) _roomBg[levelId] = s;
+        }
+
+        private void RegisterRoomSilhouette(string levelId, string resourcePath)
+        {
+            Sprite s = Resources.Load<Sprite>(resourcePath);
+            if (s != null) _roomSilhouette[levelId] = s;
+        }
+
+        private void ApplyZone(int zone, string levelId)
         {
             _appliedZone = zone;
+            _appliedLevelId = levelId ?? string.Empty;
+            Sprite roomSprite = null;
+            _usingRoomBg = !string.IsNullOrEmpty(_appliedLevelId) && _roomBg.TryGetValue(_appliedLevelId, out roomSprite) && roomSprite != null;
+            Sprite silSprite = null;
+            _usingRoomSilhouette = !_usingRoomBg && !string.IsNullOrEmpty(_appliedLevelId) && _roomSilhouette.TryGetValue(_appliedLevelId, out silSprite) && silSprite != null;
+
             bool hasZone = zone >= 0 && zone < _zoneFar.Length && _zoneFar[zone] != null;
             for (int j = 0; j < 3; j++)
             {
                 if (_panels[0, j])
                 {
                     _panels[0, j].sprite = _defaultSprites[0];
-                    _panels[0, j].color = hasZone ? Color.clear
+                    _panels[0, j].color = (_usingRoomBg || hasZone) ? Color.clear
                         : _defaultFallback[0] ? new Color(0.06f, 0.08f, 0.14f) : DefaultTints[0];
                 }
                 if (_panels[1, j])
                 {
-                    _panels[1, j].sprite = hasZone ? _zoneFar[zone] : _defaultSprites[1];
-                    _panels[1, j].color = hasZone ? new Color(0.72f, 0.75f, 0.82f, 1.0f)
-                        : _defaultFallback[1] ? Color.clear : DefaultTints[1];
+                    if (_usingRoomBg)
+                    {
+                        _panels[1, j].sprite = roomSprite;
+                        _panels[1, j].color = _appliedLevelId == "prologue-home"
+                            ? new Color(0.76f, 0.74f, 0.72f, 1.0f)
+                            : new Color(0.68f, 0.72f, 0.78f, 1.0f);
+                    }
+                    else
+                    {
+                        _panels[1, j].sprite = hasZone ? _zoneFar[zone] : _defaultSprites[1];
+                        _panels[1, j].color = hasZone ? new Color(0.72f, 0.75f, 0.82f, 1.0f)
+                            : _defaultFallback[1] ? Color.clear : DefaultTints[1];
+                    }
                 }
                 if (_panels[2, j])
                 {
-                    bool hasNear = hasZone && _zoneNear[zone] != null;
-                    _panels[2, j].sprite = hasNear ? _zoneNear[zone] : _defaultSprites[2];
-                    _panels[2, j].color = hasNear ? new Color(0.56f, 0.60f, 0.68f, 0.88f)
-                        : _defaultFallback[2] ? Color.clear : DefaultTints[2];
+                    if (_usingRoomSilhouette)
+                    {
+                        _panels[2, j].sprite = silSprite;
+                        _panels[2, j].color = j == 0 ? new Color(0.84f, 0.88f, 0.94f, 0.90f) : Color.clear;
+                    }
+                    else
+                    {
+                        bool hasNear = hasZone && _zoneNear[zone] != null;
+                        _panels[2, j].sprite = hasNear ? _zoneNear[zone] : _defaultSprites[2];
+                        _panels[2, j].color = _usingRoomBg ? Color.clear
+                            : hasNear ? new Color(0.56f, 0.60f, 0.68f, 0.88f)
+                            : _defaultFallback[2] ? Color.clear : DefaultTints[2];
+                    }
                 }
             }
         }
@@ -100,8 +176,8 @@ namespace ChronoEcho.Presentation
         private void LateUpdate()
         {
             if (!_root || !_rig || !_rig.TargetCamera) return;
-            if (_presenter && _presenter.CurrentZone != _appliedZone)
-                ApplyZone(_presenter.CurrentZone);
+            if (_presenter && (_presenter.CurrentZone != _appliedZone || _presenter.CurrentLevelId != _appliedLevelId))
+                ApplyZone(_presenter.CurrentZone, _presenter.CurrentLevelId);
 
             Camera cam = _rig.TargetCamera;
             Vector3 pos = cam.transform.position;
@@ -122,6 +198,46 @@ namespace ChronoEcho.Presentation
                     first.flipX = false;
                     first.transform.localScale = new Vector3(fx, fy, 1f);
                     first.transform.position = new Vector3(pos.x, pos.y, 0f);
+                    continue;
+                }
+
+                if (i == 2 && _usingRoomSilhouette)
+                {
+                    // Single centered cutout silhouette floating in front of the moody sky/far layer.
+                    float sFit = Mathf.Min(viewWidth / size.x, (height * 0.88f) / size.y);
+                    first.flipX = false;
+                    first.transform.localScale = new Vector3(sFit, sFit, 1f);
+                    first.transform.position = new Vector3(pos.x + viewWidth * 0.08f, pos.y - height * 0.04f, 0f);
+                    for (int j = 1; j < 3; j++)
+                    {
+                        if (_panels[i, j]) _panels[i, j].color = Color.clear;
+                    }
+                    continue;
+                }
+
+                if (i == 1 && _usingRoomBg)
+                {
+                    // World-anchored attic backdrop in prologue-home so stove/ladder/window match room anchors.
+                    if (_appliedLevelId == "prologue-home")
+                    {
+                        float rx = 48f / size.x;
+                        float ry = 14f / size.y;
+                        first.flipX = false;
+                        first.transform.localScale = new Vector3(rx, ry, 1f);
+                        first.transform.position = new Vector3(24f, 7f, 0f);
+                    }
+                    else
+                    {
+                        // Single viewport-fitted misty rain backdrop (gentle non-repeating cover).
+                        float sFit = Mathf.Max(height / size.y, viewWidth / size.x) * 1.06f;
+                        first.flipX = false;
+                        first.transform.localScale = new Vector3(sFit, sFit, 1f);
+                        first.transform.position = new Vector3(pos.x, pos.y, 0f);
+                    }
+                    for (int j = 1; j < 3; j++)
+                    {
+                        if (_panels[i, j]) _panels[i, j].color = Color.clear;
+                    }
                     continue;
                 }
 

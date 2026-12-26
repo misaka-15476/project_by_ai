@@ -13,6 +13,7 @@ namespace ChronoEcho.Presentation
     {
         public string? GetItem(string key)
         {
+            if (GameBootstrap.ProEdition) key="Pro."+key;
             if (string.IsNullOrEmpty(key)) return null;
             try
             {
@@ -27,6 +28,7 @@ namespace ChronoEcho.Presentation
 
         public void SetItem(string key, string value)
         {
+            if (GameBootstrap.ProEdition) key="Pro."+key;
             if (string.IsNullOrEmpty(key)) return;
             try
             {

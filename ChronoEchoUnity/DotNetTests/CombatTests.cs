@@ -171,26 +171,38 @@ namespace ChronoEcho.Tests
             };
             foreach (string stage in stages)
             {
-                var room = chapter.BuildRoom();
+                var room = ChapterPath.Connect(chapter.BuildRoom());
                 Assert.That(room.Id, Is.EqualTo(stage));
                 var w = new GameWorld(room);
-                var file = stage == "stage-1" || stage == "stage-2" ? $"route{stage[6]}.txt" : $"route_{stage}.txt";
+                var file = $"route_{stage}.txt";
+                var story = new StoryProgress();
+                bool lockedExit = false;
+                w.AwaitCalibration = stage == "stage-4";
                 foreach (var row in System.IO.File.ReadLines(System.IO.Path.Combine(TestContext.CurrentContext.TestDirectory, "Routes", file)))
                 {
-                    var data = row.Split(',');
-                    var input = InputFrame.CreateEmpty(w.Tick);
-                    input.MoveX = int.Parse(data[0]);
-                    input.MoveY = int.Parse(data[1]);
-                    input.JumpHeld = true;
-                    input.JumpPressed = data[2] == "1";
-                    input.DashPressed = data[3] == "1";
-                    input.SlashPressed = data[4] == "1";
-                    input.EchoPressed = data[5] == "1";
-                    input.Freeze = data.Length > 6 && data[6] == "1";
-                    input.AttackHeld = data.Length > 7 && data[7] == "1";
-                    w.Step(input);
+                    w.Step(ChapterRouteInput.Parse(row, w.Tick));
+                    if (w.AwaitCalibration && !w.Boss.Alive)
+                    {
+                        var x = (w.Player.X + w.Player.W / 2) / GameConstants.TileSize;
+                        if (x >= room.Goal.Tx)
+                        {
+                            Assert.IsFalse(w.ToWorldView().GoalReady || w.Cleared);
+                            lockedExit = true;
+                        }
+                        if (lockedExit && x <= 20.375f)
+                        {
+                            Assert.That(x, Is.EqualTo(20).Within(1.25));
+                            story.Set(EastRing.Boss, 1);
+                            Assert.IsTrue(EastRing.Calibrate(story));
+                            w.AwaitCalibration = false;
+                        }
+                    }
                     if (w.Cleared) break;
                 }
+                // Continue walking the last few tiles between the authored marker and room edge.
+                for (int i = 0; i < 100 && !w.Cleared; i++)
+                    w.Step(ChapterRouteInput.Parse("1,0,0,0,0,0",w.Tick));
+                if (stage == "stage-4") Assert.IsTrue(lockedExit && story.Read(EastRing.Done) == 1, $"locked={lockedExit} boss={w.Boss.Hp} deaths={w.DeathCount} x={w.Player.X}");
                 Assert.That(w.Cleared, Is.True, $"stage {stage}, x={w.Player.X}, deaths={w.DeathCount}");
                 Assert.That(chapter.Seconds, Is.EqualTo(elapsed));
                 elapsed += w.ElapsedSec;

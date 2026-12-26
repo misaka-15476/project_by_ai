@@ -31,7 +31,7 @@ namespace ChronoEcho.Presentation
             new Contact("Elder",57,12,"西巷老妇：我家还有人等着退热。你手里那几包药，能匀一包吗？","分她一包|全部留下"),
             new Contact("Tube",75,20,"井口气动筒 · 将剩下的草引送往高坡温婆药铺？","寄药|暂不寄出"),
             new Contact("Basket",7,12,"郑嫂的饼篮里夹着一块工牌。背面写着：阿铁。请把它交给断轨站的邮差。"),
-            new Contact("Pipe",28,12,"周衡：别动那根红管。闸后十二个人，还靠它喘气。"),
+            new Contact("Pipe",38,14,"周衡：别动那根红管。闸后十二个人，还靠它喘气。"),
             new Contact("Xiaozhou",78,12,"陆小舟：信号通了！工牌我可以捎走。那张复写蓝纸呢？","抄送工联|只送总馆"),
             new Contact("Gate",6,12,"圣堂旧广播：东环执鸣拒绝远程接管。手动校准将解除本地保护。")
         };
@@ -239,34 +239,34 @@ namespace ChronoEcho.Presentation
             if(Room=="knight")
             {
                 bool broken=Story.Read(EastRing.Knight)==2;
-                Stamp(broken?"PipeOff":"RedPipe",28,11,3,1.5f);
+                Stamp(broken?"PipeOff":"RedPipe",38,13,3,1.5f);
                 if(!broken) for(int i=0;i<12;i++) Stamp("Lamp",25+i*.5f,9,.45f,.45f);
             }
             if(Room=="stage-4" && Story.Read(EastRing.Boss)>0)
             {
-                Stamp("Archon"+Mathf.Clamp((int)((Time.unscaledTime-_bossAt)*8),0,3),18,14,3,3);
+                if (EnemyAtlas.Has("Archon"))
+                {
+                    float scale = Screen.height / (2 * _cameraRig.TargetCamera.orthographicSize);
+                    var pos = _cameraRig.TargetCamera.WorldToScreenPoint(new Vector3(18, _currentView.Level.Height - 14, 0));
+                    var frame = EnemyAtlas.ArchonFrame(132 + Mathf.Clamp((int)((Time.unscaledTime-_bossAt)*12),0,11));
+                    var texture = frame.texture;
+                    var uv = frame.rect;
+                    GUI.DrawTextureWithTexCoords(new Rect(pos.x-1.5f*scale,Screen.height-pos.y-3*scale,3*scale,3*scale),
+                        texture,new Rect(uv.x/texture.width,uv.y/texture.height,uv.width/texture.width,uv.height/texture.height));
+                }
+                else Stamp("Archon"+Mathf.Clamp((int)((Time.unscaledTime-_bossAt)*8),0,3),18,14,3,3);
                 Stamp(Story.Read(EastRing.Done)>0?"PipeOn":"Socket",20,14,1.5f,1.5f);
                 if(Story.Read(EastRing.Done)>0) Stamp("Tube",34,14,2,2);
                 else GUI.Label(new Rect(20,185,600,30),"旧锁已解除 · 到大厅中央按 Enter 或挥刀校准",_headerStyle);
             }
-            if(_chapter.Extension==2 && _chapter.Index<4)
+            if(_module && _chapter.Extension==2 && _chapter.Index<4)
                 Stamp(Devices[_chapter.Index],_currentView.Level.Goal.Tx,_currentView.Level.Goal.Ty+1,3,3);
-            if(_chapter.Index<4 && Room!="prologue-home")
-            {
-                int pressure=Story.Read(EastRing.Grid(_chapter.Index));
-                var tint=GUI.color;
-                GUI.color=new Color(1,1,1,pressure==1?.45f+.2f*Mathf.Sin(Time.time*4):.8f);
-                int tile=(int)(_currentView.Player.X/128);
-                for(int i=tile-5;i<=tile+5;i++) Stamp(pressure==0?"PipeOff":"PipeOn",i*4,2,4,1.9f);
-                GUI.color=tint;
-            }
             if(Room=="roofs")
             {
                 Stamp("Xiaozhou",31,6,1.5f,1.5f);
                 if(Mathf.Abs(_currentView.Player.X/32-31)<5)
                     GUI.Label(new Rect(20,186,520,32),"陆小舟  ·  看见穹顶了吗？顺滑索下去就是档案馆。",_headerStyle);
             }
-            if(Room=="shards") Stamp("Dam",90,6,8,4);
             if(Room=="vestry")
             {
                 Stamp("Gate",84,12,3,3);
@@ -275,8 +275,15 @@ namespace ChronoEcho.Presentation
             var near=NearbyContact();
             if(near!=null) GUI.Label(new Rect(20,153,520,30),"Enter / L3   ·   "+(near==Socket?"校准主轴":"调查 / 交谈"),_headerStyle);
             if(Room=="prologue-home") GUI.Label(new Rect(20,115,600,28),"东渠阁楼   ·   99℃     调查药锅与病榻，向右出门",_headerStyle);
-            else for(int i=0;i<4;i++)
-                GUI.DrawTexture(new Rect(Screen.width-188+i*42,146,42,20),Art02.Tex(Story.Read(EastRing.Grid(i))==2?"M1_PipeOn":"M1_PipeOff"));
+            else
+            {
+                var barColor=GUI.color;
+                GUI.color=new Color(.05f,.07f,.11f,.78f);
+                GUI.DrawTexture(new Rect(Screen.width-196,140,184,30),Texture2D.whiteTexture);
+                GUI.color=barColor;
+                for(int i=0;i<4;i++)
+                    GUI.DrawTexture(new Rect(Screen.width-188+i*42,145,42,20),Art02.Tex(Story.Read(EastRing.Grid(i))==2?"M1_PipeOn":"M1_PipeOff"));
+            }
         }
     }
 }

@@ -1,5 +1,66 @@
 # 《时序回响》并行开发手册
 
+## R3 联调 · 当前派发入口
+本轮先读对应 TASK.md 顶部。只执行 R3，旧要求供回查。主集成保留核心战斗、第五区炮位、章节回放与 Unity 文件分发。旧版 AgentKit 不含新源码，请基于当前工作区副本复核。
+|模块|状态|任务|
+|---|---|---|
+|[knight](../ChronoEchoUnity/Assets/Scripts/Core/Maps/knight/TASK.md)|优先返修|复现 HoldingRightCannotCheesePastLivingKnight 和 DeliberateFailureAndRecoveryClearsStage。记录整段最大横坐标、出口锁和死亡帧，区分被截击与墙体阻挡。验证可走到门前但活骑士不能通关，另测故意死亡一次后满血重生并一次击败。若需改旧测试交候选，不删死亡或门禁断言。不得重开永久安全台。|
+|[shards](../ChronoEchoUnity/Assets/Scripts/Core/Maps/shards/TASK.md)|优先返修|CombatRouteKillOutriderFirstThenJammer 在 R10 到无人机台 R09 超时。先杀 outrider，保留无人机，测清理后的安全起跳点及规避窗口。交先杀追兵与先拆机两条从出生开始的路线。保留高台单发炮配置和救援锚点。|
+|[Shield](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Shield/TASK.md)|兼容复核|旧挑战 ReplayStandardStage(3,1410,1,1) 预期 1410，实际 1391。定位首个输入分歧与血量、死亡、结算变化，交兼容建议及独立挑战候选输入。不可改正式成绩基线或章内炮位。|
+|[Archon](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Archon/TASK.md)|兼容复核|复现 ReplayStandardStage(4,1038,0,2)，定位第一次枪突、换相与旧输入分歧。旧独立挑战和 stage-4 章内战斗分别交路线，验证手动校准必需。保留现有两阶段与高台反制，血条名称交主集成。|
+|[Jammer](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Jammer/TASK.md)|协查|配合 shards 定位先杀追兵后的干扰机位置、射击帧与跳跃落点。只交轨迹和调整建议，地图归 shards，禁止改其他房的干扰半径。|
+|[Zhou](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Zhou/TASK.md)|协查|为 knight 交第一次截击、死亡后首招、主动下穿和绕背各一段输入。保持高台威胁。若重生状态残留，报出具体字段与帧号，先不改共享重生逻辑。|
+|[prologue-home](../ChronoEchoUnity/Assets/Scripts/Core/Maps/prologue-home/TASK.md)|表现复核|检查室内雨线、金属台与晾衣架、炉灶与药锅重复、出门提示重叠。交入口和病榻截图及遮挡坐标，保持直走跳过可用。室内天气由主集成改。|
+|[aqueduct](../ChronoEchoUnity/Assets/Scripts/Core/Maps/aqueduct/TASK.md)|引导小修|在 x20.5 观察 x44 闸门，按 16:9 与 4:3 截图验证。看不到时将观察提示移到同屏可见的位置，去掉 canal 内部 ID，保留桥下绕行和失误回梯。|
+|[canal](../ChronoEchoUnity/Assets/Scripts/Core/Maps/canal/TASK.md)|引导小修|移除出口 roofs 内部 ID，确认过闸前阀门不可回返提醒清楚。交 x52 至 x92 两条路线的节奏差异说明，先不改碰撞与支线。|
+|[stage-4](../ChronoEchoUnity/Assets/Scripts/Core/Maps/stage-4/TASK.md)|证据补齐|OldChapterRouteReplayStatusCheck 在 Unity 测试输出缺 Routes/route_stage-4.txt。提交现有真实路线和校准前后截图，区分旧路线状态检查与实际通关。公共文件复制由主集成负责。|
+|[stairs](../ChronoEchoUnity/Assets/Scripts/Core/Maps/stairs/TASK.md)|主集成已修|保留单发瞭望炮。高低两线、外墙铜片、尖刺复活四条已过，补瞭望炮首次锁定和 R05 落地截图。|
+|[vestry](../ChronoEchoUnity/Assets/Scripts/Core/Maps/vestry/TASK.md)|主集成已修|保留 watch 与 bell 单发节奏。验证观察柱遮蔽、两种弹体可读性、铜片路线和 R09 到 R07 起跳提示。|
+|[resonance](../ChronoEchoUnity/Assets/Scripts/Core/Maps/resonance/TASK.md)|主集成已修|保留两座炮的独立单发节奏。补三次弹反、换侧和清场后走出讲台的实机证据，不降低弹反门槛。|
+|[mirror](../ChronoEchoUnity/Assets/Scripts/Core/Maps/mirror/TASK.md)|主集成已修|保留上层单发掩护炮。复核断桥回收、双影过锁与断链窗口，提交不取铜片的完整输入。|
+|[forge](../ChronoEchoUnity/Assets/Scripts/Core/Maps/forge/TASK.md)|主集成已修|已重录 1451 帧模块路线。实测熄灯窗口、先灯和先守卫两种顺序，报告灯效与实际受击是否同步。不得覆盖候选。|
+|[red-shift](../ChronoEchoUnity/Assets/Scripts/Core/Maps/red-shift/TASK.md)|主集成已修|炉底新增三处短踏台。复核不冻结先灯和先地面两种路径及落台回收，保留地面净空。|
+|[Relay](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Relay/TASK.md)|主集成已修|友军快照、断链和强化判定已接通。复核 casting 与 forge 的表现层灯线。章内首轮脉冲结束时支援先关再发弹，熄灯期间不得强化。|
+|[Stalker](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Stalker/TASK.md)|主集成已修|两条出生实走追击已过。保留单向台安全下穿和失联距离缓冲，补尖刺下方不可下穿、玩家临时折返的录像。|
+|[Turret](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Turret/TASK.md)|主集成已修|SingleShot 用于特定跳跃、掩体、弹反炮位及旧挑战。保留其他位置的扇区与连射策略。对比 stairs 和 casting 的预警可读性，禁止批量改回连射。|
+|[Hammer](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Hammer/TASK.md)|待验收|保留已修距离边界，联测 casting 的落锤和支援断链，检查前踏与锤头位置。|
+|[stage-1](../ChronoEchoUnity/Assets/Scripts/Core/Maps/stage-1/TASK.md)|主集成已修|首炮遮挡测试已恢复。提交反向阶梯教学路线与高手斜冲路线，保持两者均可行。|
+|[stage-2](../ChronoEchoUnity/Assets/Scripts/Core/Maps/stage-2/TASK.md)|主集成已修|下层炮线已调，复核单影和双影路线，记录中段换层时机。|
+|[stage-3](../ChronoEchoUnity/Assets/Scripts/Core/Maps/stage-3/TASK.md)|主集成已修|交地面与高廊两条新版输入。与 Shield 分开处理章内路线及旧独立挑战。|
+|[pendulums](../ChronoEchoUnity/Assets/Scripts/Core/Maps/pendulums/TASK.md)|主集成已修|复核右井交药后返回上层的可读落点与炮火间隙，保持剧情坐标。|
+|[rift](../ChronoEchoUnity/Assets/Scripts/Core/Maps/rift/TASK.md)|主集成已修|复核断轨无冲刺跨炮和落下复位，标明可见起跳点。|
+|[roofs](../ChronoEchoUnity/Assets/Scripts/Core/Maps/roofs/TASK.md)|待验收|补瓦谷至烟囱上升和滑索衔接截图，验证失误回收。|
+|[sluice-run](../ChronoEchoUnity/Assets/Scripts/Core/Maps/sluice-run/TASK.md)|待验收|补三闸分别错拍后从本段恢复的证据。|
+|[sync](../ChronoEchoUnity/Assets/Scripts/Core/Maps/sync/TASK.md)|待验收|交双影错序与 V 清空后的恢复输入，确认两门反馈可区分。|
+|[stacks](../ChronoEchoUnity/Assets/Scripts/Core/Maps/stacks/TASK.md)|待验收|复核药包与蓝纸选项和借阅廊捷径，提交不接委托路线。|
+|[counterpoint](../ChronoEchoUnity/Assets/Scripts/Core/Maps/counterpoint/TASK.md)|待验收|交两影加本体三板时序表及错序恢复证据。|
+|[casting](../ChronoEchoUnity/Assets/Scripts/Core/Maps/casting/TASK.md)|待验收|复核中继断链当帧的重锤受击及上下线切换，保持连射炮和可选饼篮。|
+|[stage-5](../ChronoEchoUnity/Assets/Scripts/Core/Maps/stage-5/TASK.md)|待验收|补圈外预录入圈后双闸通行证据，检查旧影可继续运行。|
+|[skyline](../ChronoEchoUnity/Assets/Scripts/Core/Maps/skyline/TASK.md)|待验收|交两次残影弹跳和失误回收输入，保持两次门槛。|
+
+---
+
+## 敌人复核 R2 · 本轮派发入口
+
+每位作者只认领下表一个模块，打开对应 TASK.md 顶部 R2，按验收条目复测。原手册首轮排期与 R1 任务保留作历史参考。使用含首轮敌人源码、专项测试、地图与报告的最新工作区。初版 f66ce21 工程包仅作对照，独立工作树不会自动带入主目录未提交的文件。
+
+|优先级|任务卡|本轮交付|单换新增失败数|
+|---|---|---|---|
+|P0|[Turret](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Turret/TASK.md)|先恢复 Unity 编译，再校准炮塔火力|22|
+|P0|[Zhou](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Zhou/TASK.md)|消除决斗区永久安全高台|2|
+|P0|[Hammer](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Hammer/TASK.md)|修复靠近后反复空砸|1|
+|P1|[Stalker](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Stalker/TASK.md)|补齐三格高台追击与退路|1|
+|P1|[Jammer](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Jammer/TASK.md)|五房联测与干扰窗口校准|6|
+|待集成|[Relay](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Relay/TASK.md)|核对断链规则，待共享接入后复验|1|
+|P2|[Archon](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Archon/TASK.md)|保持已通过的首领行为，补兼容与周衡设计审查|1|
+|P2|[Shield](../ChronoEchoUnity/Assets/Scripts/Core/Enemies/Shield/TASK.md)|保留盾卫行为，补旧挑战与精英协作方案|1|
+
+优先修复 Turret 测试编译，其余模块可并行处理行为和 .NET 验证。Relay 等待主集成接线，Archon 仅向 Zhou 提供审查意见。新增失败数为单独换入当前行为相对旧行为的差量，存在重叠，不能相加。
+
+主集成负责中继友军快照与实际强化窗口、非 Boss 决策哈希、视图和预警、训练场档位、Boss 名称、动画接入及正式回放。保留旧版挑战，核验单换、组合和章节通关。首验 417 项中 34 项失败，81 项敌人专项全过，原工程 Unity 仍有炮塔测试编译阻塞。隔离副本通过不代表原工程已修复。
+
+---
+
 本批交付地图库、敌人行为入口、试玩工具和设计任务。每张任务卡的目标都需要独立开发和验证。制作人分派，分支作者自测，主集成 Codex 验收后合并。首轮建议同时开 **canal、sync、Stalker、Shield** 四条线，分别验证立体回环、双影解谜、主动追击、正反面博弈。第二轮再铺开同区相邻房和精英。避免多个 agent 同时编辑一个 Unity 项目或一次生成 33 份 Library。
 
 ## 1　分配与复制

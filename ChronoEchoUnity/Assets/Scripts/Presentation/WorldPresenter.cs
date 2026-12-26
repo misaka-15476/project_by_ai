@@ -11,7 +11,7 @@ namespace ChronoEcho.Presentation
     /// enemies, ARCHON-0 Boss (with shield & lance telegraph), pooled bullets, pooled VFX particles,
     /// and optional runtime X-Ray debug lines.
     /// </summary>
-    public sealed class WorldPresenter : MonoBehaviour
+    public sealed partial class WorldPresenter : MonoBehaviour
     {
         private const int ScarfNodeCount = 6;
         private const float ScarfSegLenUnits = 5.4f / GameConstants.TileSize;
@@ -42,6 +42,9 @@ namespace ChronoEcho.Presentation
         private readonly List<SpriteRenderer> _decorRenderers = new List<SpriteRenderer>(48);
         private string _builtLevelKey = string.Empty;
         public int CurrentZone { get; private set; } = -1;
+        public string CurrentLevelId { get; private set; } = string.Empty;
+        private readonly List<SpriteRenderer> _mapArtRenderers = new List<SpriteRenderer>(24);
+        private readonly Dictionary<string, Sprite> _mapArtCache = new Dictionary<string, Sprite>();
 
         // Dynamic entity renderer pools (zero GC churn per frame)
         private readonly List<float> _plateDepth = new List<float>();
@@ -100,6 +103,54 @@ namespace ChronoEcho.Presentation
                 new Vector3(3*t,3*Mathf.Sin(Mathf.PI*t),0);
             _playerRenderer.transform.position=_rideStart+offset;
         }
+        private int _cosmeticSkin;
+        public int CosmeticSkin
+        {
+            get => _cosmeticSkin;
+            set
+            {
+                if (_cosmeticSkin == value) return;
+                _cosmeticSkin = value;
+                ApplyCosmeticSkin();
+            }
+        }
+
+        private void ApplyCosmeticSkin()
+        {
+            if (_playerScarfLine == null || _echoScarfLine == null) return;
+            Color pStart, pEnd, eStart, eEnd;
+            if (_cosmeticSkin == 1) // 圣白幻光（征服时序白宫纪念）
+            {
+                pStart = new Color(0.96f, 0.98f, 1.00f, 1f);
+                pEnd = new Color(1.00f, 0.88f, 0.56f, 0.95f);
+                eStart = new Color(1.00f, 0.92f, 0.66f, 0.92f);
+                eEnd = new Color(0.90f, 0.96f, 1.00f, 0.80f);
+            }
+            else if (_cosmeticSkin == 2) // 紫晶星纹（三座解密殿堂解封纪念）
+            {
+                pStart = new Color(0.76f, 0.42f, 1.00f, 1f);
+                pEnd = new Color(0.24f, 0.94f, 1.00f, 0.95f);
+                eStart = new Color(0.64f, 0.36f, 1.00f, 0.92f);
+                eEnd = new Color(0.32f, 0.96f, 1.00f, 0.85f);
+            }
+            else // 时序青（默认）
+            {
+                pStart = ProceduralPixelArtFactory.HeroCyan;
+                pEnd = ProceduralPixelArtFactory.CyanHighlight;
+                eStart = ProceduralPixelArtFactory.EchoViolet;
+                eEnd = ProceduralPixelArtFactory.CyanHighlight;
+            }
+            _playerScarfLine.startColor = pStart;
+            _playerScarfLine.endColor = pEnd;
+            _echoScarfLine.startColor = eStart;
+            _echoScarfLine.endColor = eEnd;
+            if (_echoPathLine != null)
+            {
+                _echoPathLine.startColor = new Color(eStart.r, eStart.g, eStart.b, 0.55f);
+                _echoPathLine.endColor = new Color(eEnd.r, eEnd.g, eEnd.b, 0.85f);
+            }
+        }
+
         private SpriteRenderer _playerSlashRenderer;
         private LineRenderer _playerScarfLine;
 
@@ -244,6 +295,7 @@ namespace ChronoEcho.Presentation
 
             _echoPathLine = CreateLineObject("EchoPathTrail", _actorsRoot, "Echo", 2, 0.06f, 0.06f, new Color(0.55f, 0.35f, 0.96f, 0.45f), new Color(0.27f, 0.84f, 0.81f, 0.85f));
             _echoPathLine.gameObject.SetActive(false);
+            ApplyCosmeticSkin();
 
             _assembly = new GameObject("ARCHON-0").transform;
             _assembly.SetParent(_actorsRoot, false);
@@ -270,6 +322,8 @@ namespace ChronoEcho.Presentation
 
         public void ResetVisuals()
         {
+            if (!_keepBank) HideTail(_westBank,0);
+            _keepBank = false;
             EnsureInitialized();
             _playerMotion = _echoMotion = _partnerMotion = default;
             _finishUntil = 0;
@@ -306,6 +360,7 @@ namespace ChronoEcho.Presentation
             UpdateParticles(safeDt);
 
             RenderProps(view, levelHeightPx, safeDt);
+            RenderPuzzleNodes(view, levelHeightPx);
             RenderWeather(view,levelHeightPx);
             RenderPlayer(view.Player, t, safeDt, levelHeightPx);
             RenderEcho(view.Echo, t, safeDt, levelHeightPx);
@@ -326,6 +381,7 @@ namespace ChronoEcho.Presentation
             ReflectHall(view.Level.Id=="mirror",levelHeightPx);
             RenderEnemies(view.Enemies, t, levelHeightPx);
             RenderBoss(view.Boss, t, levelHeightPx);
+            RenderBossSkills(view, t, levelHeightPx);
             RenderBullets(view.Bullets, t, levelHeightPx);
             RenderXRayOverlay(view, t, levelHeightPx);
         }
@@ -357,6 +413,7 @@ namespace ChronoEcho.Presentation
         private void EnsureTilemapBuilt(LevelData level, float levelHeightPx)
         {
             CurrentZone = level.Chapter ? ChapterRun.Zone(level.Id) : -1;
+            CurrentLevelId = level.Id ?? string.Empty;
             string key = level.Id + ":" + level.Chapter + ":" + level.Width + "x" + level.Height + ":" + ComputeQuickGridHash(level.Grid);
             if (_builtLevelKey == key) return;
             _builtLevelKey = key;
@@ -409,7 +466,7 @@ namespace ChronoEcho.Presentation
             }
 
             int decorUsed = 0;
-            if (level.Chapter && CurrentZone >= 0)
+            if (level.Chapter && CurrentZone >= 0 && CurrentLevelId != "prologue-home" && CurrentLevelId != "stage-1" && CurrentLevelId != "aqueduct" && CurrentLevelId != "canal" && CurrentLevelId != "roofs" && CurrentLevelId != "sluice-run" && CurrentLevelId != "stage-2" && CurrentLevelId != "sync" && CurrentLevelId != "stacks" && CurrentLevelId != "pendulums" && CurrentLevelId != "counterpoint" && CurrentLevelId != "stage-3" && CurrentLevelId != "casting" && CurrentLevelId != "red-shift" && CurrentLevelId != "stage-5" && CurrentLevelId != "rift" && CurrentLevelId != "shards" && CurrentLevelId != "mirror" && CurrentLevelId != "skyline" && CurrentLevelId != "stairs" && CurrentLevelId != "vestry" && CurrentLevelId != "resonance" && CurrentLevelId != "stage-4")
             {
                 for (int tx = 4; tx < level.Width - 4; tx += 7)
                 {
@@ -430,6 +487,21 @@ namespace ChronoEcho.Presentation
                         Fit(propSr, 1.35f, 1.35f);
                         break;
                     }
+                }
+            }
+            // The old lamp was suspended off the lip of the forge. Give the new
+            // lantern carrier a short mounting bracket without altering collision.
+            if (level.Id == "forge")
+            {
+                foreach (var unit in level.Enemies)
+                {
+                    if (unit.Id != "relay" || unit.Tx != 24 || unit.Ty != 8) continue;
+                    var bracket = GetOrAddRenderer(_decorRenderers, decorUsed++, "RelayMount", _propsRoot, "Props", 0);
+                    bracket.gameObject.SetActive(true);
+                    bracket.sprite = Animations.Tile(level, unit.Tx, unit.Ty+1, TileType.OneWay);
+                    bracket.color = Color.gray;
+                    Fit(bracket, 1f, .25f);
+                    bracket.transform.position = WorldToUnity(24.65f*32, 9*32+1, levelHeightPx);
                 }
             }
             HideTail(_decorRenderers, decorUsed);
@@ -562,7 +634,7 @@ namespace ChronoEcho.Presentation
             }
 
             bool sealedByBoss = !view.GoalReady;
-            _goalRenderer.gameObject.SetActive(true);
+            _goalRenderer.gameObject.SetActive(!view.Level.Chapter || sealedByBoss);
             _goalRenderer.sprite = Animations.Prop(3, sealedByBoss ? 0 : (int)(_visualTime * 9f) % 6,
                 sealedByBoss ? _art.GoalSealed : _art.GoalOpen);
             _goalRenderer.transform.position = WorldToUnity(view.GoalWorld.X, view.GoalWorld.Y, levelHeightPx);
@@ -570,9 +642,288 @@ namespace ChronoEcho.Presentation
             _goalRenderer.transform.localScale = new Vector3(goalPulse, goalPulse, 1f);
             if (view.Level.Chapter)
             {
-                _goalRenderer.sprite = Art02.Get($"Chapter_Gate_{(sealedByBoss ? 0 : 2)}_{(int)(_visualTime*9)%6}");
-                Fit(_goalRenderer,1.65f,1.65f);
+                // A closed shutter marks an unmet combat/quest condition. Open roads have no portal.
+                _goalRenderer.sprite = Animations.Tile(view.Level, view.Level.Goal.Tx, view.Level.Goal.Ty, TileType.Solid);
+                _goalRenderer.transform.position += Vector3.up;
+                Fit(_goalRenderer, 1f, 3f);
             }
+            RenderMapArt(view, levelHeightPx);
+        }
+
+        private Sprite LoadMapArt(string path)
+        {
+            if (!_mapArtCache.TryGetValue(path, out Sprite s))
+            {
+                s = Resources.Load<Sprite>("Art/Sliced/Maps/" + path);
+                _mapArtCache[path] = s;
+            }
+            return s;
+        }
+
+        private void PlaceMapArt(ref int idx, string path, float tx, float ty, float w, float h, float levelHeightPx, string layer, int order, Color tint)
+        {
+            Sprite s = LoadMapArt(path);
+            if (!s) return;
+            SpriteRenderer sr = GetOrAddRenderer(_mapArtRenderers, idx++, "MapArt", _propsRoot, layer, order);
+            sr.gameObject.SetActive(true);
+            sr.sprite = s;
+            sr.sortingLayerName = layer;
+            sr.sortingOrder = order;
+            sr.color = tint;
+            sr.flipX = false;
+            sr.transform.position = WorldToUnity((tx + 0.5f) * GameConstants.TileSize, (ty + 0.5f) * GameConstants.TileSize, levelHeightPx);
+            Fit(sr, w, h);
+        }
+
+        private void RenderMapArt(WorldView view, float levelHeightPx)
+        {
+            int idx = 0;
+            string id = CurrentLevelId;
+            if (id == "prologue-home")
+            {
+                int sf = (int)(_visualTime * 6f) % 4;
+                PlaceMapArt(ref idx, "prologue-home/kettle_steam_" + sf, 10f, 10.0f, 1.0f, 2.2f, levelHeightPx, "BackgroundMid", 2, new Color(1f, 1f, 1f, 0.85f));
+                PlaceMapArt(ref idx, "prologue-home/sickbed", 18.6f, 11.15f, 3.0f, 1.65f, levelHeightPx, "BackgroundMid", 1, new Color(0.88f, 0.84f, 0.80f, 0.96f));
+                PlaceMapArt(ref idx, "prologue-home/stool", 15.8f, 11.55f, 0.95f, 0.78f, levelHeightPx, "BackgroundMid", 1, new Color(0.90f, 0.86f, 0.82f, 0.96f));
+                PlaceMapArt(ref idx, "prologue-home/drying_rack_1", 16f, 6.92f, 3.1f, 0.72f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.92f, 0.88f, 0.96f));
+                PlaceMapArt(ref idx, "prologue-home/drying_rack_2", 20.5f, 4.92f, 4.1f, 0.72f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.92f, 0.88f, 0.96f));
+                int bf = (int)(_visualTime * 3f) % 2;
+                PlaceMapArt(ref idx, "prologue-home/milk_teeth_box_" + bf, 33f, 5.15f, 0.95f, 0.74f, levelHeightPx, "Props", 2, Color.white);
+            }
+            else if (id == "stage-1")
+            {
+                int lf = (int)(_visualTime * 3f) % 2;
+                PlaceMapArt(ref idx, "stage-1/signpost_lantern_" + lf, 17.2f, 10.65f, 1.55f, 2.7f, levelHeightPx, "Props", 1, Color.white);
+                PlaceMapArt(ref idx, "stage-1/signpost_lantern_" + lf, 16.0f, 4.75f, 1.3f, 2.25f, levelHeightPx, "Props", 1, Color.white);
+                PlaceMapArt(ref idx, "stage-1/parapet_cover", 43.0f, 10.5f, 1.25f, 2.15f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-1/roof_eaves_strip", 47.5f, 5.15f, 8.2f, 1.35f, levelHeightPx, "Tiles", 2, new Color(0.92f, 0.95f, 0.98f, 0.96f));
+            }
+            else if (id == "aqueduct")
+            {
+                PlaceMapArt(ref idx, "aqueduct/arch_trim_0", 17.5f, 8.8f, 3.0f, 3.0f, levelHeightPx, "BackgroundMid", 1, new Color(0.84f, 0.88f, 0.92f, 0.85f));
+                PlaceMapArt(ref idx, "aqueduct/arch_trim_1", 22.0f, 7.65f, 6.2f, 1.6f, levelHeightPx, "BackgroundMid", 1, new Color(0.84f, 0.88f, 0.92f, 0.85f));
+                PlaceMapArt(ref idx, "aqueduct/arch_trim_2", 26.5f, 8.8f, 3.0f, 3.0f, levelHeightPx, "BackgroundMid", 1, new Color(0.84f, 0.88f, 0.92f, 0.85f));
+                PlaceMapArt(ref idx, "aqueduct/return_grate_1", 31.0f, 8.15f, 5.0f, 0.85f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "aqueduct/return_grate_1", 53.5f, 8.15f, 7.2f, 0.85f, levelHeightPx, "Tiles", 2, Color.white);
+                int wf = (int)(_visualTime * 8f) % 4;
+                PlaceMapArt(ref idx, "aqueduct/water_culvert_" + wf, 32.8f, 10.9f, 2.2f, 1.25f, levelHeightPx, "Props", 2, new Color(0.95f, 0.98f, 1f, 0.95f));
+                PlaceMapArt(ref idx, "aqueduct/water_culvert_" + wf, 57.5f, 10.9f, 2.2f, 1.25f, levelHeightPx, "Props", 2, new Color(0.95f, 0.98f, 1f, 0.95f));
+            }
+            else if (id == "canal")
+            {
+                PlaceMapArt(ref idx, "canal/baffle_block", 19.0f, 17.0f, 1.15f, 1.15f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "canal/shaft_grate_0", 16.5f, 13.98f, 3.1f, 1.32f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.98f, 1f, 0.94f));
+                PlaceMapArt(ref idx, "canal/shaft_grate_2", 27.5f, 13.98f, 3.1f, 1.32f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.98f, 1f, 0.94f));
+                PlaceMapArt(ref idx, "canal/shaft_grate_1", 16.5f, 15.98f, 3.1f, 1.32f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.98f, 1f, 0.94f));
+                PlaceMapArt(ref idx, "canal/shaft_grate_1", 27.5f, 15.98f, 3.1f, 1.32f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.98f, 1f, 0.94f));
+                int jf = (int)(_visualTime * 10f) % 4;
+                PlaceMapArt(ref idx, "canal/sluice_jet_" + jf, 55.8f, 8.85f, 2.8f, 1.6f, levelHeightPx, "Props", 2, new Color(0.95f, 0.98f, 1f, 0.95f));
+                PlaceMapArt(ref idx, "canal/sluice_jet_" + jf, 85.5f, 10.6f, 2.8f, 1.6f, levelHeightPx, "Props", 2, new Color(0.95f, 0.98f, 1f, 0.95f));
+            }
+            else if (id == "roofs")
+            {
+                PlaceMapArt(ref idx, "roofs/roofs_slate_eave_platforms", 31.0f, 6.2f, 6.5f, 1.15f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "roofs/roofs_rain_shed_canopy", 73.0f, 2.7f, 11.5f, 2.8f, levelHeightPx, "BackgroundMid", 2, new Color(0.92f, 0.95f, 0.98f, 0.95f));
+                PlaceMapArt(ref idx, "roofs/roofs_chimney_masonry_bracket", 79.0f, 7.3f, 3.4f, 1.3f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "roofs/roofs_zipline_pylon", 85.5f, 2.6f, 2.4f, 3.8f, levelHeightPx, "Props", 1, Color.white);
+            }
+            else if (id == "sluice-run")
+            {
+                int wf = (int)(_visualTime * 8f) % 4;
+                PlaceMapArt(ref idx, "sluice-run/sluice_rain_spillway_" + wf, 18.0f, 6.0f, 2.2f, 9.0f, levelHeightPx, "BackgroundMid", 1, new Color(0.85f, 0.92f, 0.98f, 0.65f));
+                PlaceMapArt(ref idx, "sluice-run/sluice_rain_spillway_" + wf, 46.0f, 6.0f, 2.2f, 9.0f, levelHeightPx, "BackgroundMid", 1, new Color(0.85f, 0.92f, 0.98f, 0.65f));
+                PlaceMapArt(ref idx, "sluice-run/sluice_weir_pier", 12.0f, 10.2f, 3.2f, 2.6f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.97f, 1f, 0.96f));
+                PlaceMapArt(ref idx, "sluice-run/sluice_gate_wheel", 14.0f, 1.2f, 2.4f, 2.4f, levelHeightPx, "Props", 1, Color.white);
+                PlaceMapArt(ref idx, "sluice-run/sluice_grate_runway", 35.0f, 8.95f, 4.2f, 0.45f, levelHeightPx, "Tiles", 2, Color.white);
+            }
+            else if (id == "stage-2")
+            {
+                PlaceMapArt(ref idx, "stage-2/stage_2_central_bridge_tiles", 32.0f, 7.2f, 9.2f, 2.6f, levelHeightPx, "BackgroundMid", 2, new Color(0.92f, 0.95f, 0.98f, 0.92f));
+                PlaceMapArt(ref idx, "stage-2/stage_2_pillar", 24.0f, 13.5f, 1.3f, 2.2f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-2/stage_2_pillar", 35.0f, 13.5f, 1.3f, 2.2f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-2/stage_2_turret_pedestal", 52.0f, 10.2f, 3.2f, 1.7f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-2/stage_2_dual_lock_gate_0", 16.0f, 11.2f, 2.2f, 3.6f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-2/stage_2_dual_lock_gate_1", 54.0f, 11.2f, 2.2f, 3.6f, levelHeightPx, "BackgroundMid", 2, Color.white);
+            }
+            else if (id == "sync")
+            {
+                PlaceMapArt(ref idx, "sync/sync_watch_window_frame", 10.5f, 3.8f, 9.5f, 4.8f, levelHeightPx, "BackgroundMid", 2, new Color(0.90f, 0.94f, 0.98f, 0.92f));
+                PlaceMapArt(ref idx, "sync/sync_stacks_lightstrip", 21.0f, 10.8f, 8.0f, 0.65f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "sync/sync_grate_switchback_platforms", 15.5f, 9.05f, 4.5f, 0.65f, levelHeightPx, "Tiles", 2, Color.white);
+            }
+            else if (id == "stacks")
+            {
+                PlaceMapArt(ref idx, "stacks/stacks_gu_archive_desk", 6.2f, 10.7f, 2.1f, 2.5f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "stacks/stacks_baffle_bookshelf", 63.5f, 8.5f, 2.2f, 2.5f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stacks/stacks_baffle_bookshelf", 71.5f, 8.5f, 2.0f, 2.3f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stacks/stacks_book_cart", 66.5f, 16.5f, 2.2f, 2.0f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "stacks/stacks_shelf_grate_platforms", 19.0f, 8.95f, 5.2f, 1.0f, levelHeightPx, "Tiles", 2, Color.white);
+            }
+            else if (id == "pendulums")
+            {
+                PlaceMapArt(ref idx, "pendulums/pendulums_counterweight_beam", 34.0f, 7.15f, 7.2f, 1.15f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "pendulums/pendulums_twin_seal_gate_0", 51.0f, 10.0f, 1.6f, 4.2f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "pendulums/pendulums_twin_seal_gate_1", 52.0f, 10.0f, 1.6f, 4.2f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "pendulums/pendulums_baffle_plinth", 73.0f, 19.0f, 1.6f, 1.0f, levelHeightPx, "Tiles", 2, Color.white);
+            }
+            else if (id == "counterpoint")
+            {
+                PlaceMapArt(ref idx, "counterpoint/counterpoint_triple_gate_lintel", 35.0f, 1.5f, 4.2f, 2.4f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "counterpoint/counterpoint_alto_treble_grates", 14.5f, 7.15f, 6.2f, 1.0f, levelHeightPx, "Tiles", 2, Color.white);
+                int gf = (int)(_visualTime * 6f) % 4;
+                PlaceMapArt(ref idx, "counterpoint/counterpoint_resonator_glyphs_" + gf, 21.0f, 10.8f, 2.6f, 0.7f, levelHeightPx, "Props", 2, Color.white);
+                PlaceMapArt(ref idx, "counterpoint/counterpoint_resonator_glyphs_" + gf, 32.0f, 10.8f, 2.6f, 0.7f, levelHeightPx, "Props", 2, Color.white);
+            }
+            else if (id == "stage-3")
+            {
+                PlaceMapArt(ref idx, "stage-3/stage_3_shield_parapet", 9.0f, 13.5f, 1.25f, 2.2f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-3/stage_3_shield_parapet", 36.0f, 13.5f, 1.25f, 2.2f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-3/stage_3_furnace_platforms", 37.0f, 8.2f, 9.2f, 1.4f, levelHeightPx, "Tiles", 2, Color.white);
+            }
+            else if (id == "casting")
+            {
+                PlaceMapArt(ref idx, "casting/casting_chain_catwalk_tiles", 65.0f, 10.1f, 6.8f, 1.15f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "casting/casting_slag_trough_islands", 22.0f, 11.1f, 5.5f, 1.0f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "casting/casting_slag_spikes", 13.5f, 12.2f, 2.4f, 1.0f, levelHeightPx, "Props", 1, Color.white);
+                PlaceMapArt(ref idx, "casting/casting_red_pipe_exit", 88.0f, 9.2f, 9.5f, 2.2f, levelHeightPx, "BackgroundMid", 2, Color.white);
+            }
+            else if (id == "red-shift")
+            {
+                PlaceMapArt(ref idx, "red-shift/redshift_furnace_core_bg", 24.0f, 7.6f, 8.0f, 7.2f, levelHeightPx, "BackgroundMid", 1, new Color(0.86f, 0.80f, 0.78f, 0.88f));
+                PlaceMapArt(ref idx, "red-shift/redshift_deflector_wings", 24.0f, 9.1f, 10.5f, 2.2f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "red-shift/redshift_shock_platforms", 12.0f, 9.95f, 5.2f, 0.85f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "red-shift/redshift_shock_platforms", 34.0f, 9.95f, 5.2f, 0.85f, levelHeightPx, "Tiles", 2, Color.white);
+                int ef = (int)(_visualTime * 8f) % 4;
+                PlaceMapArt(ref idx, "red-shift/redshift_ember_vent_" + ef, 24.0f, 7.6f, 1.8f, 2.1f, levelHeightPx, "Props", 2, Color.white);
+            }
+            else if (id == "stage-5")
+            {
+                PlaceMapArt(ref idx, "stage-5/stage_5_twin_chrono_gate_0", 26.0f, 6.2f, 1.8f, 4.4f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-5/stage_5_twin_chrono_gate_1", 27.2f, 6.2f, 1.8f, 4.4f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-5/stage_5_armored_rail_bridge", 40.5f, 7.1f, 9.8f, 2.4f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-5/stage_5_oneway_rail_catwalk", 69.0f, 9.15f, 5.2f, 0.9f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-5/stage_5_console", 74.5f, 9.1f, 2.0f, 1.8f, levelHeightPx, "Props", 1, Color.white);
+            }
+            else if (id == "rift")
+            {
+                PlaceMapArt(ref idx, "rift/rift_cover_pier_0", 39.0f, 10.5f, 1.3f, 2.2f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "rift/rift_cover_pier_2", 56.0f, 10.5f, 1.3f, 2.2f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "rift/rift_viaduct_beam", 48.5f, 5.15f, 8.2f, 1.25f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "rift/rift_sleeper_platforms", 12.5f, 7.1f, 4.2f, 0.85f, levelHeightPx, "Tiles", 2, Color.white);
+            }
+            else if (id == "shards")
+            {
+                PlaceMapArt(ref idx, "shards/shards_fractured_rail_platforms", 54.0f, 8.1f, 7.0f, 1.0f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "shards/shards_rescue_alcove_props", 66.0f, 15.0f, 10.0f, 2.4f, levelHeightPx, "BackgroundMid", 2, new Color(0.95f, 0.90f, 0.84f, 0.92f));
+                PlaceMapArt(ref idx, "shards/shards_signal_dam_glass_frame", 90.0f, 4.5f, 8.5f, 4.5f, levelHeightPx, "BackgroundMid", 2, Color.white);
+            }
+            else if (id == "mirror")
+            {
+                PlaceMapArt(ref idx, "mirror/mirror_back_grate_platforms", 35.0f, 8.15f, 5.4f, 0.95f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "mirror/mirror_seal_threshold_blocks", 51.5f, 11.1f, 2.3f, 1.1f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "mirror/mirror_vault_copper_facade", 77.5f, 5.2f, 7.6f, 3.2f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                int mf = (int)(_visualTime * 6f) % 4;
+                PlaceMapArt(ref idx, "mirror/mirror_relay_tether_lamp_" + mf, 81.0f, 8.6f, 1.5f, 1.5f, levelHeightPx, "Props", 2, Color.white);
+            }
+            else if (id == "skyline")
+            {
+                PlaceMapArt(ref idx, "skyline/skyline_launch_beam_trim", 32.0f, 9.8f, 3.8f, 2.4f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "skyline/skyline_suspended_deck", 42.0f, 8.05f, 5.2f, 0.55f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "skyline/skyline_suspended_deck", 58.0f, 4.05f, 6.8f, 0.55f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "skyline/skyline_broken_bridge_cables", 76.0f, 5.5f, 7.5f, 3.8f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                int jf = (int)(_visualTime * 5f) % 4;
+                PlaceMapArt(ref idx, "skyline/skyline_jammer_ring_pulse_" + jf, 58.0f, 8.0f, 8.4f, 8.4f, levelHeightPx, "BackgroundMid", 3, new Color(0.8f, 0.7f, 1f, 0.36f));
+            }
+            else if (id == "stairs")
+            {
+                PlaceMapArt(ref idx, "stairs/stairs_broadcast_speaker", 6.0f, 10.6f, 1.2f, 2.6f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "stairs/stairs_cover_parapet", 47.0f, 11.0f, 1.15f, 1.15f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stairs/stairs_cover_parapet", 84.0f, 6.0f, 1.15f, 1.15f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stairs/stairs_spear_balustrade", 84.5f, 10.2f, 7.5f, 1.2f, levelHeightPx, "Tiles", 2, Color.white);
+            }
+            else if (id == "vestry")
+            {
+                PlaceMapArt(ref idx, "vestry/vestry_prayer_pillar", 59.0f, 10.5f, 1.25f, 2.25f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "vestry/vestry_bell_grate_platforms", 69.0f, 7.2f, 8.8f, 1.3f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "vestry/vestry_bell_grate_platforms", 79.0f, 10.2f, 4.8f, 0.9f, levelHeightPx, "Tiles", 2, Color.white);
+            }
+            else if (id == "resonance")
+            {
+                PlaceMapArt(ref idx, "resonance/resonance_stone_lectern", 15.0f, 10.95f, 1.25f, 1.15f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "resonance/resonance_chime_platforms", 27.5f, 6.2f, 8.2f, 0.95f, levelHeightPx, "Tiles", 2, Color.white);
+                int bf = (int)(_visualTime * 4f) % 4;
+                PlaceMapArt(ref idx, "resonance/resonance_hanging_bell_" + bf, 27.0f, 2.2f, 3.0f, 3.8f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                PlaceMapArt(ref idx, "resonance/resonance_hanging_bell_" + ((bf + 2) % 4), 43.0f, 2.2f, 3.0f, 3.8f, levelHeightPx, "BackgroundMid", 2, Color.white);
+            }
+            else if (id == "stage-4")
+            {
+                PlaceMapArt(ref idx, "stage-4/stage_4_wing_platforms", 13.0f, 8.15f, 7.2f, 0.8f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-4/stage_4_wing_platforms", 26.0f, 8.15f, 7.2f, 0.8f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stage-4/stage_4_escape_well_arch", 36.0f, 11.4f, 3.6f, 4.6f, levelHeightPx, "BackgroundMid", 2, Color.white);
+                int gf = (int)(_visualTime * 2f) % 2;
+                bool bossDead = view.Boss != null && !view.Boss.Alive;
+                PlaceMapArt(ref idx, "stage-4/stage_4_gear_c07_prop_" + gf, 20.0f, 13.55f, 1.15f, 1.15f, levelHeightPx, "Props", 1,
+                    bossDead ? new Color(1f, 0.96f, 0.86f, 0.96f) : new Color(0.55f, 0.52f, 0.48f, 0.48f));
+                for (int l = 0; l < 4; l++)
+                    PlaceMapArt(ref idx, "stage-4/stage_4_four_district_return_lamps_" + l, 14.0f + l * 4.0f, 4.6f, 1.0f, 2.6f, levelHeightPx, "BackgroundMid", 2, Color.white);
+            }
+            else if (id == "knight")
+            {
+                int bf = (int)(_visualTime * 4f) % 4;
+                // Grand Hall of Twelve Lamps: flanking swinging belfry bells & vaulted stone arches
+                PlaceMapArt(ref idx, "resonance/resonance_hanging_bell_" + bf, 14.5f, 3.8f, 2.8f, 3.6f, levelHeightPx, "BackgroundMid", 2, new Color(0.92f, 0.88f, 0.82f, 0.92f));
+                PlaceMapArt(ref idx, "resonance/resonance_hanging_bell_" + ((bf + 2) % 4), 35.5f, 3.8f, 2.8f, 3.6f, levelHeightPx, "BackgroundMid", 2, new Color(0.92f, 0.88f, 0.82f, 0.92f));
+                PlaceMapArt(ref idx, "aqueduct/arch_trim_0", 25.0f, 3.6f, 4.4f, 4.2f, levelHeightPx, "BackgroundMid", 1, new Color(0.86f, 0.84f, 0.82f, 0.82f));
+                int lf = (int)(_visualTime * 3f) % 2;
+                PlaceMapArt(ref idx, "stage-1/signpost_lantern_" + lf, 8.0f, 8.9f, 1.3f, 2.2f, levelHeightPx, "Props", 1, Color.white);
+                PlaceMapArt(ref idx, "stage-1/signpost_lantern_" + ((lf + 1) % 2), 37.5f, 11.9f, 1.3f, 2.2f, levelHeightPx, "Props", 1, Color.white);
+                // Bespoke Gemini centerpiece chandelier in Resources/Art/Sliced/BossSkills/
+                Sprite chandelier = LoadBossSkillSprite("boss_knight_grand_chandelier");
+                if (chandelier != null)
+                {
+                    SpriteRenderer sr = GetOrAddRenderer(_mapArtRenderers, idx++, "KnightChandelier", _propsRoot, "BackgroundMid", 3);
+                    sr.sprite = chandelier;
+                    sr.color = Color.white;
+                    sr.transform.position = WorldToUnity(25.0f * GameConstants.TileSize, 2.8f * GameConstants.TileSize, levelHeightPx);
+                    sr.transform.rotation = Quaternion.identity;
+                    Fit(sr, 7.5f, 4.0f);
+                    sr.gameObject.SetActive(true);
+                }
+            }
+            else if (id == OldCity.Tower)
+            {
+                int bf = (int)(_visualTime * 4f) % 4;
+                PlaceMapArt(ref idx, "resonance/resonance_hanging_bell_" + bf, 17.5f, 3.8f, 2.8f, 3.6f, levelHeightPx, "BackgroundMid", 2, new Color(0.92f, 0.90f, 0.86f, 0.92f));
+                PlaceMapArt(ref idx, "resonance/resonance_hanging_bell_" + ((bf + 2) % 4), 26.5f, 9.6f, 2.4f, 3.1f, levelHeightPx, "BackgroundMid", 2, new Color(0.88f, 0.86f, 0.82f, 0.88f));
+                PlaceMapArt(ref idx, "stairs/stairs_cover_parapet", 12.5f, 17.0f, 2.05f, 1.1f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "stairs/stairs_cover_parapet", 21.5f, 11.0f, 2.05f, 1.1f, levelHeightPx, "Tiles", 2, Color.white);
+                int lf = (int)(_visualTime * 3f) % 2;
+                PlaceMapArt(ref idx, "stage-1/signpost_lantern_" + lf, 7.5f, 26.8f, 1.4f, 2.4f, levelHeightPx, "Props", 1, Color.white);
+            }
+            else if (id == OldCity.Pool)
+            {
+                PlaceMapArt(ref idx, "aqueduct/arch_trim_0", 10.0f, 8.8f, 3.0f, 3.0f, levelHeightPx, "BackgroundMid", 1, new Color(0.84f, 0.88f, 0.92f, 0.85f));
+                PlaceMapArt(ref idx, "aqueduct/arch_trim_1", 14.5f, 7.65f, 6.2f, 1.6f, levelHeightPx, "BackgroundMid", 1, new Color(0.84f, 0.88f, 0.92f, 0.85f));
+                PlaceMapArt(ref idx, "aqueduct/arch_trim_2", 19.0f, 8.8f, 3.0f, 3.0f, levelHeightPx, "BackgroundMid", 1, new Color(0.84f, 0.88f, 0.92f, 0.85f));
+                PlaceMapArt(ref idx, "canal/baffle_block", 20.5f, 17.0f, 2.05f, 1.12f, levelHeightPx, "Tiles", 2, Color.white);
+                int wf = (int)(_visualTime * 8f) % 4;
+                PlaceMapArt(ref idx, "aqueduct/water_culvert_" + wf, 23.0f, 16.9f, 2.2f, 1.25f, levelHeightPx, "Props", 2, new Color(0.95f, 0.98f, 1f, 0.94f));
+                PlaceMapArt(ref idx, "aqueduct/water_culvert_" + wf, 40.5f, 16.9f, 2.2f, 1.25f, levelHeightPx, "Props", 2, new Color(0.95f, 0.98f, 1f, 0.94f));
+            }
+            else if (id == OldCity.Shaft)
+            {
+                PlaceMapArt(ref idx, "canal/baffle_block", 14.5f, 29.0f, 2.05f, 1.12f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "canal/baffle_block", 23.5f, 29.0f, 2.05f, 1.12f, levelHeightPx, "Tiles", 2, Color.white);
+                PlaceMapArt(ref idx, "canal/shaft_grate_1", 15.0f, 18.05f, 3.4f, 1.25f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.98f, 1f, 0.92f));
+                PlaceMapArt(ref idx, "canal/shaft_grate_1", 17.0f, 22.05f, 3.4f, 1.25f, levelHeightPx, "Tiles", 2, new Color(0.95f, 0.98f, 1f, 0.92f));
+                int jf = (int)(_visualTime * 10f) % 4;
+                PlaceMapArt(ref idx, "canal/sluice_jet_" + jf, 24.5f, 17.6f, 2.6f, 1.5f, levelHeightPx, "Props", 2, new Color(0.95f, 0.98f, 1f, 0.92f));
+            }
+            else if (id == OldCity.FurnaceWell || id == OldCity.SpireShaft || OldCity.IsParkour(id))
+            {
+                RenderExpansionProps(ref idx, id, levelHeightPx);
+            }
+            HideTail(_mapArtRenderers, idx);
         }
 
         private Vector3 AlignFeet(SpriteRenderer actor, Vector3 center, float height, bool grounded, int frameIndex)
@@ -847,7 +1198,8 @@ namespace ChronoEcho.Presentation
                     int sign = hammerWarn ? 0 : lockOn ? 1 : 2;
                     warn.sprite = Art02.Get($"Threat_Signs_{sign}_{Mathf.Min(5,(int)(e.Telegraph*6))}");
                     warn.transform.position = WorldToUnity(e.X+e.W/2+(e.Sweeping ? e.Facing*64 : sign==2 ? e.Facing*70 : 0), e.Y+(lockOn ? e.H/2 : e.H), levelHeightPx);
-                    Fit(warn,e.Sweeping ? 4f : hammerWarn ? 5.3f : lockOn ? 1.6f : 3f,1.2f);
+                    if (hammerWarn) warn.transform.position = WorldToUnity(e.DangerX,e.DangerY+e.H/2,levelHeightPx);
+                    Fit(warn,e.Sweeping ? 4f : hammerWarn ? 170f/32 : lockOn ? 1.6f : 3f,1.2f);
                     if(sign==2)
                     {
                         bool rising=e.HunterAction==HunterMove.Rising;
@@ -866,7 +1218,7 @@ namespace ChronoEcho.Presentation
                 if (_enemyTimes[i].id != e.Id || _enemyTimes[i].state != state)
                     _enemyTimes[i] = (e.Id, state, _visualTime);
                 float age = _visualTime - _enemyTimes[i].start;
-                if (!e.Alive && e.Id == "knight")
+                if (!e.Alive && e.Id == "knight" && !EnemyAtlas.Has("Zhou"))
                 {
                     shieldSr.gameObject.SetActive(false);
                     sr.gameObject.SetActive(true);
@@ -879,7 +1231,7 @@ namespace ChronoEcho.Presentation
                         + Vector3.up * (height * (704f / 765f - .5f));
                     continue;
                 }
-                if (!e.Alive && age >= 0.25f)
+                if (!e.Alive && e.Id != "knight" && age >= 0.42f)
                 {
                     sr.gameObject.SetActive(false);
                     shieldSr.gameObject.SetActive(false);
@@ -892,43 +1244,46 @@ namespace ChronoEcho.Presentation
                 Vector3 center = SimRectToUnityCenter(ex, ey, e.W, e.H, levelHeightPx);
                 int facing = e.Facing == 0 ? 1 : (e.Facing > 0 ? 1 : -1);
 
-                sr.sprite = Animations.Enemy(e, age);
-                sr.transform.position = center;
-                sr.transform.localScale = new Vector3(facing, 1f, 1f);
+                if (!EnemyAtlas.Draw(sr, e, age, facing, center))
+                {
+                    sr.sprite = Animations.Enemy(e, age);
+                    sr.transform.position = center;
+                    sr.transform.localScale = new Vector3(facing, 1f, 1f);
 
-                if (lockOn && e.Alive && !e.Stunned && e.Telegraph > 0)
-                    ShowJamField(jamCount++, center, e.Telegraph);
-                if (e.Reinforced) guard = center;
-                if (e.Alive && e.Id == "relay") relay = center;
+                    if (lockOn && e.Alive && !e.Stunned && e.Telegraph > 0)
+                        ShowJamField(jamCount++, center, e.Telegraph);
+                    if (e.Reinforced) guard = center;
+                    if (e.Alive && e.Id == "relay") relay = center;
 
-                if (e.Id == "dojo-dummy")
-                {
-                    sr.sprite = Art02.Get("Training_Props_0_" + (e.HitFlash > 0 ? 3 : 0));
-                    Fit(sr, 1, 1.15f);
-                }
-                if (e.Id == "relay")
-                {
-                    int pose = !e.Alive ? 3 : e.Telegraph > 0 ? 2 : 0;
-                    sr.sprite = Art02.Get($"Relay_Warden_{pose}_{(int)(age*12)%6}");
-                    Fit(sr, facing*1.5f,1.5f);
-                }
-                if (e.Id == "knight")
-                {
-                    int frame = e.Telegraph > 0 ? Mathf.Min(5, (int)(6 * e.Telegraph)) : (int)(age * 10) % 6;
-                    string atlas = (e.Stunned || e.HitFlash > 0f) ? "Knight_Reactions" : "Pendulum_Knight";
-                    int row = e.Stunned ? 1 : e.HitFlash > 0f ? 0 : e.Telegraph > 0 ? 2 : e.State == "recover" ? 3 : 0;
-                    sr.sprite = Art02.Get($"{atlas}_{row}_{frame}");
-                    Fit(sr, facing * 2.1f, 2.1f);
-                }
-                else if (e.Id == "dojo-hammer" || e.Id == "dojo-drone")
-                {
-                    bool hammer = e.Id == "dojo-hammer";
-                    int frame = !e.Alive ? Mathf.Min(5,(int)(age * 24)) : e.Telegraph > 0 ? Mathf.Min(5,(int)(6*e.Telegraph)) : (int)(age*10)%6;
-                    string atlas = hammer ? "Hammer_Guard" : "Jammer_Drone";
-                    int row = e.Telegraph > 0 ? 2 : e.State == "recover" ? 3 : 0;
-                    if (e.Stunned || !e.Alive) { atlas = "Enemy_Reactions"; row = (hammer ? 0 : 2) + (e.Alive ? 0 : 1); }
-                    sr.sprite = Art02.Get($"{atlas}_{row}_{frame}");
-                    Fit(sr, facing * (hammer ? 1.6f : 1.1f), hammer ? 1.6f : 1.1f);
+                    if (e.Id == "dojo-dummy")
+                    {
+                        sr.sprite = Art02.Get("Training_Props_0_" + (e.HitFlash > 0 ? 3 : 0));
+                        Fit(sr, 1, 1.15f);
+                    }
+                    if (e.Id == "relay")
+                    {
+                        int pose = !e.Alive ? 3 : e.Telegraph > 0 ? 2 : 0;
+                        sr.sprite = Art02.Get($"Relay_Warden_{pose}_{(int)(age*12)%6}");
+                        Fit(sr, facing*1.5f,1.5f);
+                    }
+                    if (e.Id == "knight")
+                    {
+                        int frame = e.Telegraph > 0 ? Mathf.Min(5, (int)(6 * e.Telegraph)) : (int)(age * 10) % 6;
+                        string atlas = (e.Stunned || e.HitFlash > 0f) ? "Knight_Reactions" : "Pendulum_Knight";
+                        int row = e.Stunned ? 1 : e.HitFlash > 0f ? 0 : e.Telegraph > 0 ? 2 : e.State == "recover" ? 3 : 0;
+                        sr.sprite = Art02.Get($"{atlas}_{row}_{frame}");
+                        Fit(sr, facing * 2.1f, 2.1f);
+                    }
+                    else if (e.Id == "dojo-hammer" || e.Id == "dojo-drone")
+                    {
+                        bool hammer = e.Id == "dojo-hammer";
+                        int frame = !e.Alive ? Mathf.Min(5,(int)(age * 24)) : e.Telegraph > 0 ? Mathf.Min(5,(int)(6*e.Telegraph)) : (int)(age*10)%6;
+                        string atlas = hammer ? "Hammer_Guard" : "Jammer_Drone";
+                        int row = e.Telegraph > 0 ? 2 : e.State == "recover" ? 3 : 0;
+                        if (e.Stunned || !e.Alive) { atlas = "Enemy_Reactions"; row = (hammer ? 0 : 2) + (e.Alive ? 0 : 1); }
+                        sr.sprite = Art02.Get($"{atlas}_{row}_{frame}");
+                        Fit(sr, facing * (hammer ? 1.6f : 1.1f), hammer ? 1.6f : 1.1f);
+                    }
                 }
                 if (e.HitFlash > 0f) sr.color = ProceduralPixelArtFactory.CyanHighlight;
                 else if (e.Stunned) sr.color = ProceduralPixelArtFactory.AmberWarn;
@@ -975,6 +1330,16 @@ namespace ChronoEcho.Presentation
 
         private void Assemble(BossView boss, int phase, int facing, Vector3 position)
         {
+            if (EnemyAtlas.Has("Archon") && !_art.IsOverride(_art.BossArchon))
+            {
+                _bossRenderer.gameObject.SetActive(true);
+                _assembly.gameObject.SetActive(true);
+                _assembly.position = position;
+                _assembly.localScale = new Vector3(facing, 1, 1);
+                EnemyAtlas.DrawBoss(_bossRenderer, _parts, boss, _visualTime, facing);
+                return;
+            }
+            foreach (var part in _parts) part.enabled = true;
             bool modular = Animations.HasBody(phase);
             _bossRenderer.gameObject.SetActive(!modular);
             _assembly.gameObject.SetActive(modular);
@@ -1092,7 +1457,12 @@ namespace ChronoEcho.Presentation
                 sr.color = b.Owner == BulletOwner.Echo ? ProceduralPixelArtFactory.EchoViolet : Color.white;
                 float scale = Mathf.Clamp((b.Radius * 2f) / 14f, 0.7f, 1.8f);
                 Fit(sr, scale * 0.55f, scale * 0.55f);
-                if (b.Radius == 9f)
+                if (!friendly && pulse!=null && b.Radius>=8)
+                {
+                    sr.sprite=effects[5,(int)(_visualTime*20)%8];
+                    Fit(sr,b.Radius*.082f,b.Radius*.082f);
+                }
+                else if (b.Radius == 9f)
                 {
                     sr.sprite = Art02.Get($"Clock_Ring_{(friendly ? 2 : 1)}_{(int)(_visualTime*16)%6}");
                     Fit(sr,.8f,.8f);
@@ -1136,11 +1506,20 @@ namespace ChronoEcho.Presentation
                 float ex = Mathf.Lerp(e.PrevX, e.X, alpha);
                 float ey = Mathf.Lerp(e.PrevY, e.Y, alpha);
                 DrawXRayRect(ref lineIdx, ex, ey, e.W, e.H, levelHeightPx, ProceduralPixelArtFactory.HostileVermilion);
+                var hit=e.HitArea;
+                if (hit.W>0) DrawXRayRect(ref lineIdx,hit.X,hit.Y,hit.W,hit.H,levelHeightPx,Color.yellow);
+                if ((e.Id=="knight" || e.Id=="dojo-hammer") && e.Telegraph>0 && !e.Stunned)
+                {
+                    var zone=HammerZone.Bounds(e.DangerX,e.DangerY,e.Sweeping);
+                    DrawXRayRect(ref lineIdx,zone.X,zone.Y,zone.W,zone.H,levelHeightPx,Color.yellow);
+                }
             }
 
             // Boss AABB (crimson)
             if (view.Boss != null && view.Boss.Active && view.Boss.Alive)
             {
+                var blade=view.Boss.Blade;
+                if (blade.W>0) DrawXRayRect(ref lineIdx,blade.X,blade.Y,blade.W,blade.H,levelHeightPx,Color.yellow);
                 float bx = Mathf.Lerp(view.Boss.PrevX, view.Boss.X, alpha);
                 float by = Mathf.Lerp(view.Boss.PrevY, view.Boss.Y, alpha);
                 DrawXRayRect(ref lineIdx, bx, by, view.Boss.W, view.Boss.H, levelHeightPx, ProceduralPixelArtFactory.AmberWarn);

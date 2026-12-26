@@ -140,12 +140,15 @@ namespace ChronoEcho.Core
         private bool _grounded;
 
         private readonly int _tier;
+        private readonly bool _singleShot;
 
-        public EnemyEntity(EnemyDef def, int tier = 0)
+        private readonly bool _roaming;
+        public EnemyEntity(EnemyDef def, int tier = 0, int depth = -1)
         {
             _tier = Math.Max(0, Math.Min(4, tier));
             const float tileSize = GameConstants.TileSize;
             Id = def.Id;
+            _singleShot = def.SingleShot;
             Kind = def.Kind;
             Facing = def.Facing.HasValue && def.Facing.Value == 1 ? 1 : -1;
             PatrolRangePx = ResolvePatrolRangePx(def.PatrolRange);
@@ -183,11 +186,14 @@ namespace ChronoEcho.Core
                 _cooldownTicks = 24;
             }
 
-            if (Hammer) MaxHp = Id=="knight" ? 24 : 9;
+            if (Hammer) MaxHp = Id=="knight" ? 12 : 9;
             if (Drone) MaxHp = 4;
             if (Dummy) MaxHp = 6;
             if (Id == "relay") MaxHp = 5;
             if (Id == "forge-guard") MaxHp = 5;
+            _roaming = Drone && depth >= 0;
+            if (depth >= 0 && !Dummy)
+                MaxHp = Id=="knight" ? MaxHp*20 : MaxHp*2 + (MaxHp*depth+3)/4;
             Hp = MaxHp;
             PrevX = X;
             PrevY = Y;
@@ -216,7 +222,38 @@ namespace ChronoEcho.Core
             {
                 return State == EnemyState.Lunge;
             }
-            return Kind == EnemyKind.Shield;
+            return Kind == EnemyKind.Shield && State == EnemyState.Lunge &&
+                (_shieldMove == ShieldMove.Bash || _shieldMove == ShieldMove.Charge);
+        }
+
+        public RectF AttackContact()
+        {
+            if (Kind != EnemyKind.Shield) return GetRect();
+            float front = Facing > 0 ? X+W : X;
+            return new RectF(front - (Facing > 0 ? 14 : 12), Y+1, 26, H-2);
+        }
+
+        private int AnimationTicks()
+        {
+            if (Id == "knight")
+            {
+                if (State != EnemyState.Recover) return _zhouMoveTicks;
+                bool second = Hp <= ZhouPhase2Hp;
+                int duration = _zhouRecoveryPose == ZhouAction.SweepWindup ? (second ? ZhouSweepRecoverTicksP2 : ZhouSweepRecoverTicksP1) :
+                    _zhouRecoveryPose == ZhouAction.HighLunge ? (second ? ZhouHighRecoverTicksP2 : ZhouHighRecoverTicksP1) :
+                    _zhouRecoveryPose == ZhouAction.InterceptLunge ? (second ? ZhouInterceptRecoverTicksP2 : ZhouInterceptRecoverTicksP1) :
+                    _zhouRecoveryPose == ZhouAction.CycloneDash ? (second ? ZhouCycloneRecoverTicksP2 : ZhouCycloneRecoverTicksP1) :
+                    _zhouRecoveryPose == ZhouAction.MeteorCrash ? ZhouMeteorRecoverTicks :
+                    _zhouRecoveryPose == ZhouAction.BoomerangThrow ? ZhouBoomerangRecoverTicks :
+                    _zhouRecoveryPose == ZhouAction.LanternRain ? ZhouLanternRecoverTicks :
+                    _zhouRecoveryPose == ZhouAction.TremorSlam ? ZhouTremorRecoverTicks :
+                    _zhouRecoveryPose == ZhouAction.BullCharge ? ZhouBullRecoverTicks :
+                    (second ? ZhouSlamRecoverTicksP2 : ZhouSlamRecoverTicksP1);
+                return Math.Max(0, duration - _zhouRecoverTicks);
+            }
+            if (Hammer && State == EnemyState.Recover)
+                return _hammerPendingFollowUp ? HammerFollowUpDelayTicks-_hammerFollowUpDelay : HammerPullOutTicks-_hammerPullOutRemaining;
+            return _stateTicks;
         }
 
         public void Update(EnemyUpdateContext ctx)
@@ -427,7 +464,39 @@ namespace ChronoEcho.Core
 
         public void HashInto(Fnv1aHasher h)
         {
-            if (IsHunter) h.Int((int)Move).Int(_beat).Bool(_grounded).Bool(_followUp);
+            if (Kind == EnemyKind.Shield)
+                h.Int((int)_shieldMove).Int(_shieldThreatDir).Int(_shieldTurnDelayTicks).Bool(_shieldWallStagger);
+            if (Id == "dojo-hammer")
+                h.Int((int)_hammerMove).Bool(_hammerLocked).Bool(_hammerImpactDone).Bool(_hammerFollowUpUsed)
+                    .Bool(_hammerPendingFollowUp).Bool(_hammerLeaping).Bool(_hammerReposition)
+                    .Int(_hammerRepositionTicks).Int(_hammerPhaseTicks).Int(_hammerPullOutRemaining)
+                    .Int(_hammerFollowUpDelay).Int(_hammerLockedFacing).Float(_hammerTargetX).Float(_hammerTargetY);
+            if (Id == "knight")
+                h.Int((int)_zhouAction).Int((int)_zhouRecoveryPose)
+                    .Int(_zhouMoveTicks).Int(_zhouRecoverTicks).Int(_zhouInterceptCooldownTicks)
+                    .Int(_zhouHighCooldownTicks).Int(_zhouHighDwellTicks)
+                    .Float(_zhouHighTargetX).Float(_zhouHighTargetY)
+                    .Int(_zhouPlayerRetreatTicks).Int(_zhouCornerPauseTicks)
+                    .Int(_zhouPendingSlowWaveTicks).Float(_zhouPendingSlowWaveX).Float(_zhouPendingSlowWaveY)
+                    .Int(_zhouCycloneCooldownTicks).Int(_zhouMeteorCooldownTicks)
+                    .Int(_zhouBoomerangCooldownTicks).Int(_zhouLanternCooldownTicks)
+                    .Int(_zhouTremorCooldownTicks).Int(_zhouBullCooldownTicks)
+                    .Int(_zhouTremorStep).Int(_zhouReturnBoomerangTicks)
+                    .Float(_zhouReturnBoomerangX).Float(_zhouReturnBoomerangY).Int(_zhouReturnBoomerangDir)
+                    .Float(_zhouMeteorTargetX).Float(_zhouMeteorGroundY).Float(_zhouMeteorStartX)
+                    .Float(_zhouPrevAbsDx).Bool(_zhouHasPrevDx).Bool(_zhouMustReturnHome);
+            if (Id=="relay") HashRelayInto(h);
+            if (Kind==EnemyKind.Turret && !Drone && Id!="relay")
+                h.Bool(_singleShot).Bool(_turretInitialized).Int(_turretBaseFacing).Int((int)_turretPhase)
+                    .Int(_turretRoundsFired).Int(_turretHeat).Int(_turretBurstTicks)
+                    .Float(_turretSweepAngle).Int(_turretSweepDir).Float(_turretLockedDist);
+            if (IsHunter)
+                h.Int(_hunterDropTicks).Int((int)Move).Int(_beat).Bool(_grounded).Bool(_followUp)
+                    .Bool(_hunterHasLastSeen).Float(_hunterLastSeenX).Float(_hunterLastSeenY)
+                    .Int(_hunterLoseSightTicks).Int(_hunterWallJumpCooldown).Int(_hunterLastPlatformRow)
+                    .Bool(_hunterWhiffed).Bool(_hunterLungeContact).Float(_hunterSlideVx)
+                    .Float(_hunterPlannedRiseVy).Int(_hunterPlannedRiseDuration).Int(_hunterUnreachableTicks)
+                    .Bool(_hunterGiveUpActive).Float(_hunterGiveUpX).Float(_hunterGiveUpY).Int(_hunterGiveUpTicks);
             h.String(Id).Int(Poise).Int(LastStrikeTick).Bool(LastEcho)
                 .String(KindToString(Kind))
                 .Float(X)
@@ -452,10 +521,43 @@ namespace ChronoEcho.Core
 
         public EnemyView ToView()
         {
+            float dx = X+W/2, dy = Y+H/2;
+            bool sweep = Id == "knight" ? _zhouAction == ZhouAction.SweepWindup : Hammer && _hammerMove == HammerMoveKind.Sweep;
+            if (Id == "dojo-hammer" && _hammerLocked && _hammerMove != HammerMoveKind.LeapSlam)
+            {
+                dx = _hammerTargetX;
+                dy = _hammerTargetY;
+            }
+            if (_zhouAction == ZhouAction.SweepWindup) dx += Facing*64;
+            if (_zhouAction == ZhouAction.InterceptWindup || _zhouAction == ZhouAction.InterceptLunge) dx += Facing*24;
+            if (_zhouAction == ZhouAction.HighWindup || _zhouAction == ZhouAction.HighLunge)
+            {
+                dx += Facing*Math.Max(0f, Math.Min(ZhouHighHammerReach, (_zhouHighTargetX-dx)*Facing));
+                dy = _zhouHighTargetY;
+            }
+            if (_zhouAction == ZhouAction.CycloneWindup || _zhouAction == ZhouAction.CycloneDash)
+            {
+                dx += Facing * 48f;
+            }
+            if (_zhouAction == ZhouAction.MeteorWindup || _zhouAction == ZhouAction.MeteorLeap || _zhouAction == ZhouAction.MeteorCrash)
+            {
+                dx = _zhouMeteorTargetX;
+                dy = _zhouMeteorGroundY;
+            }
+            if (_zhouAction == ZhouAction.BoomerangWindup || _zhouAction == ZhouAction.BoomerangThrow ||
+                _zhouAction == ZhouAction.BullWindup || _zhouAction == ZhouAction.BullCharge)
+            {
+                dx += Facing * 56f;
+            }
             return new EnemyView
             {
+                HitArea = IsHazardousContact() ? AttackContact() : default,
+                AttackTicks = AnimationTicks(), DangerX = dx, DangerY = dy,
                 Id = Id, HunterAction = Move,
-                Poise = Poise, Sweeping = Sweeping,
+                Zhou = _zhouAction, ZhouRecovery = _zhouRecoveryPose, Hammer = _hammerMove, Guard = _shieldMove,
+                Cannon = _turretPhase, Jammer = _jammerPhase, Relay = _relayPhase,
+                HammerAir = _hammerLeaping, HammerImpact = _hammerImpactDone, Linked = _relayLinked,
+                Poise = Poise, Sweeping = sweep,
                 Kind = Kind,
                 X = X,
                 Y = Y,
@@ -494,7 +596,7 @@ namespace ChronoEcho.Core
             return Physics2D.GetTile(level, bodyTx, bodyTy) != TileType.Spike;
         }
 
-        private bool ApplyGroundPhysics(EnemyUpdateContext ctx)
+        private bool ApplyGroundPhysics(EnemyUpdateContext ctx, bool drop=false)
         {
             Vy = Math.Min(MaxFallSpeed, Vy + Gravity * GameConstants.FixedDtF);
             MoveResult res = Physics2D.MoveAndCollide(
@@ -504,7 +606,7 @@ namespace ChronoEcho.Core
                 Vx,
                 Vy,
                 GameConstants.FixedDtF,
-                false);
+                drop);
             X = res.X;
             Y = res.Y;
             Vx = res.Vx;

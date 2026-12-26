@@ -735,6 +735,11 @@ namespace ChronoEcho.Core
                                 if (IsSolidTile(GetTile(level, tx, ty)))
                                 {
                                     float candidate = ty * tileSize - h;
+                                    // Never snap an actor above the top of the room (e.g. Row 0 ceiling -> y = -30).
+                                    if (candidate < 0f)
+                                    {
+                                        continue;
+                                    }
                                     if (!resolvedY || candidate < snapY)
                                     {
                                         snapY = candidate;
@@ -748,12 +753,18 @@ namespace ChronoEcho.Core
                             for (int i = 0; i < closedGates.Count; i++)
                             {
                                 SolidRect g = closedGates[i];
-                                if (x + Skin < g.X + g.W &&
+                                if (prevBottom <= g.Y + OneWaySnapTolerancePx &&
+                                    x + Skin < g.X + g.W &&
                                     x + w - Skin > g.X &&
                                     y + Skin < g.Y + g.H &&
                                     y + h - Skin > g.Y)
                                 {
                                     float candidate = g.Y - h;
+                                    // Do not stand on top of a ceiling-mounted gate (e.g. Ty=1) if that pushes into Row 0 solid ceiling.
+                                    if (OverlapsAnySolid(level, null, x, candidate, w, h))
+                                    {
+                                        continue;
+                                    }
                                     if (!resolvedY || candidate < snapY)
                                     {
                                         snapY = candidate;

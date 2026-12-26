@@ -174,6 +174,25 @@ namespace ChronoEcho.Core
     // Level Data Types
     // -----------------------------------------------------------------------
 
+    public enum PuzzleNodeKind
+    {
+        LeverToggle = 0,
+        LeverTimed = 1,
+        PrismTarget = 2,
+        ChimeBell = 3,
+    }
+
+    [Serializable]
+    public class PuzzleNodeDef
+    {
+        public string Id = string.Empty;
+        public PuzzleNodeKind Kind;
+        public int Tx;
+        public int Ty;
+        public int DurationTicks;
+        public int Order;
+    }
+
     [Serializable]
     public class PlateDef
     {
@@ -225,6 +244,8 @@ namespace ChronoEcho.Core
         public int Tx;
         public int Ty;
         public int? PatrolRange;
+        // Single, longer tells for traversal and parry lanes.
+        public bool SingleShot;
         public int? Facing;
     }
 
@@ -261,6 +282,7 @@ namespace ChronoEcho.Core
         public GridPos Goal;
         public List<PlateDef> Plates = new List<PlateDef>();
         public List<GateDef> Gates = new List<GateDef>();
+        public List<PuzzleNodeDef> PuzzleNodes = new List<PuzzleNodeDef>();
         public List<CrystalDef> Crystals = new List<CrystalDef>();
         public List<CheckpointDef> Checkpoints = new List<CheckpointDef>();
         public List<EnemyDef> Enemies = new List<EnemyDef>();
@@ -302,6 +324,24 @@ namespace ChronoEcho.Core
                         HeightTiles = g.HeightTiles,
                         PlateId = g.PlateId,
                         Inverted = g.Inverted,
+                    });
+                }
+            }
+
+            List<PuzzleNodeDef> clonedNodes = new List<PuzzleNodeDef>(PuzzleNodes != null ? PuzzleNodes.Count : 0);
+            if (PuzzleNodes != null)
+            {
+                for (int i = 0; i < PuzzleNodes.Count; i++)
+                {
+                    PuzzleNodeDef n = PuzzleNodes[i];
+                    clonedNodes.Add(new PuzzleNodeDef
+                    {
+                        Id = n.Id,
+                        Kind = n.Kind,
+                        Tx = n.Tx,
+                        Ty = n.Ty,
+                        DurationTicks = n.DurationTicks,
+                        Order = n.Order,
                     });
                 }
             }
@@ -348,7 +388,7 @@ namespace ChronoEcho.Core
                         Kind = e.Kind,
                         Tx = e.Tx,
                         Ty = e.Ty,
-                        PatrolRange = e.PatrolRange,
+                        PatrolRange = e.PatrolRange, SingleShot = e.SingleShot,
                         Facing = e.Facing,
                     });
                 }
@@ -394,6 +434,7 @@ namespace ChronoEcho.Core
                 Goal = new GridPos(Goal.Tx, Goal.Ty),
                 Plates = clonedPlates,
                 Gates = clonedGates,
+                PuzzleNodes = clonedNodes,
                 Crystals = clonedCrystals,
                 Checkpoints = clonedCheckpoints,
                 Enemies = clonedEnemies,
@@ -517,7 +558,17 @@ namespace ChronoEcho.Core
 
     public class EnemyView
     {
+        public RectF HitArea;
+        public int AttackTicks;
+        public float DangerX, DangerY;
         public HunterMove HunterAction;
+        public EnemyEntity.ZhouAction Zhou, ZhouRecovery;
+        public EnemyEntity.HammerMoveKind Hammer;
+        public EnemyEntity.JammerPhase Jammer;
+        public EnemyEntity.TurretPhase Cannon;
+        public RelayPhase Relay;
+        public ShieldMove Guard;
+        public bool HammerAir, HammerImpact, Linked;
         public bool Reinforced;
         public bool Sweeping;
         public int Poise;
@@ -565,6 +616,8 @@ namespace ChronoEcho.Core
         public float StaggerTimer;
         public float HitFlash;
         public float LanceAngle;
+        public RectF Blade;
+        public int LanceTicks;
         public bool Alive;
     }
 
@@ -581,6 +634,20 @@ namespace ChronoEcho.Core
         public BulletOwner Owner;
         public bool Parried;
         public bool Active;
+    }
+
+    public class PuzzleNodeView
+    {
+        public string Id = string.Empty;
+        public PuzzleNodeKind Kind;
+        public float X;
+        public float Y;
+        public float W;
+        public float H;
+        public bool Active;
+        public float TimerRatio;
+        public int Order;
+        public int ChimeProgress;
     }
 
     public class PlateView
@@ -661,6 +728,7 @@ namespace ChronoEcho.Core
         public IReadOnlyList<BulletView> Bullets = Array.Empty<BulletView>();
         public IReadOnlyList<PlateView> Plates = Array.Empty<PlateView>();
         public IReadOnlyList<GateView> Gates = Array.Empty<GateView>();
+        public IReadOnlyList<PuzzleNodeView> PuzzleNodes = Array.Empty<PuzzleNodeView>();
         public IReadOnlyList<CrystalView> Crystals = Array.Empty<CrystalView>();
         public IReadOnlyList<CheckpointView> Checkpoints = Array.Empty<CheckpointView>();
         public IReadOnlyList<RayDebug> Rays = Array.Empty<RayDebug>();

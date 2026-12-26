@@ -174,6 +174,7 @@ namespace ChronoEcho.Presentation
         private void SaveChapter()
         {
             if (_save==null || _chapter==null || _levelOrigin!="chapter") return;
+            if (OnRoad && Room==_chapter.RoomId) RecordRoad();
             _store.MarkEntry(_save);
             _saveFailed=!_store.Save(_slot,_save);
             if (!_saveFailed) _status[_slot]=SlotStatus.Ready;
@@ -196,7 +197,7 @@ namespace ChronoEcho.Presentation
         {
             _slotsOpen=_confirmNew=_saveFailed=false;
             _slotMessage="";
-            _save=file; _chapter=file.Current.Run;
+            _save=file; _chapter=file.Current.Run; _resumeRoad=true;
             _selectedChallenge=_chapter.Challenge;
             _levelOrigin="chapter";
             StartLevelInternal(Story.Read("scene.home")==1 && Story.Read("scene.prologue_done")==0 ? BuiltinLevels.Home() : _chapter.BuildRoom());
@@ -303,7 +304,7 @@ namespace ChronoEcho.Presentation
             {
                 if (_saveFailed && ConfirmUI()) SaveChapter();
                 if (ToggleBook() || CancelUI() || Gamepad.current?.startButton.wasPressedThisFrame==true) { _journal=false; _audio.SetStoryMix(1); }
-                else _journalPage=(_journalPage+PageStep()+4)%4;
+                else _journalPage=(_journalPage+PageStep()+Heading.Length)%Heading.Length;
                 return true;
             }
             if (!ToggleBook() || _binding>=0 || _archiveOpen) return false;
@@ -313,7 +314,7 @@ namespace ChronoEcho.Presentation
             return true;
         }
 
-        private static readonly string[] Heading={"行程与委托","人物通讯","关键物品","设施与区域"};
+        private static readonly string[] Heading={"行程与委托","人物通讯","关键物品","设施与区域","检修捷径"};
         private static readonly string[] Status={"未发现","未接取","进行中","待交付","可补交","已完成","已错过","未完成"};
         private static readonly string[] Objectives={
             "越过引水桥，沿屋脊前往档案馆", "穿过双生锁室，从天井下到铸造厂",
@@ -350,8 +351,14 @@ namespace ChronoEcho.Presentation
                 GUI.DrawTexture(new Rect(x,76,256,144),_texBgPanel);
                 if (GUI.Button(new Rect(x,76,256,40),"存档  0"+(i+1),i==_slot?_accentButtonStyle:_buttonStyle)) SelectSlot(i);
                 string summary=point==null ? (_status[i]==SlotStatus.Empty?"空槽":_status[i]==SlotStatus.Newer?"需要更高版本":"存档损坏") :
-                    (point.Finished?"已通关":_slotNames[i])+"   ·   "+point.Run.Found+"/10";
-                GUI.Label(new Rect(x,124,256,28),summary,_subtitleStyle);
+                    (point.Finished?"已通关":_slotNames[i])+"   ·   记忆 "+point.Run.Found+"/10";
+                GUI.Label(new Rect(x,122,256,26),summary,_subtitleStyle);
+                if (point != null && point.Roads != null)
+                {
+                    int seenRooms = point.Roads.Rooms != null ? point.Roads.Rooms.Count : 0;
+                    string sealLine = $"探索 {Mathf.Min(OldCity.TotalWorldRooms, seenRooms)}/{OldCity.TotalWorldRooms} 房  ·  {OldCity.FormatExploreSeals(point.Roads.CityFlags)}";
+                    GUI.Label(new Rect(x,150,256,24), sealLine, _monoStyle);
+                }
                 if (point!=null)
                 {
                     GUI.Label(new Rect(x,153,256,25),_status[i]==SlotStatus.Backup?"将使用备份":ChallengeLabels[(int)point.Run.Challenge],_subtitleStyle);
@@ -377,15 +384,16 @@ namespace ChronoEcho.Presentation
         private void DrawJournal()
         {
             for (int i=0;i<Heading.Length;i++)
-                if (GUI.Button(new Rect(36+i*199,68,190,36),Heading[i],i==_journalPage?_accentButtonStyle:_buttonStyle)) _journalPage=i;
+                if (GUI.Button(new Rect(36+i*159,68,152,36),Heading[i],i==_journalPage?_accentButtonStyle:_buttonStyle)) _journalPage=i;
             GUI.Label(new Rect(44,122,780,30),_currentView.Level.Name+"   /   "+
                 (_chapter.Trial?ChapterRun.TrialRules[_chapter.Index]:Objectives[_chapter.Index]),_headerStyle);
             for (int i=0;i<5;i++)
             {
                 int y=162+i*52;
-                string detail=Detail(i);
+                string detail=_journalPage==4 ? (Roads.Open(i) ?
+                    RingAtlas.Names[i]+"    "+RoadPairs[i] : "尚未贯通    ·    "+RoadClues[i]) : Detail(i);
                 GUI.DrawTexture(new Rect(36,y,788,46),_texBgPanel);
-                GUI.Label(new Rect(50,y+12,158,26),DistrictNames[i],_headerStyle);
+                GUI.Label(new Rect(50,y+12,158,26),_journalPage==4 ? (Roads.Open(i) ? "已贯通" : "未发现") : DistrictNames[i],_headerStyle);
                 GUI.Label(new Rect(212,y+12,600,26),detail,_labelStyle);
             }
             GUI.Label(new Rect(42,432,760,26),_saveFailed?"保存失败，检查可用空间后按 Enter / A 重试":"剧情选择即时保存   ·   重新挑战时保留已提交的选择与委托物品",_subtitleStyle);

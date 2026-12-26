@@ -1,14 +1,22 @@
 # CHRONO-ECHO // 时序回响
 
-## Windows 试玩 · v0.7.1
+## Windows 正式版 · v3.0.3 PRO (Gold Master)
 
-[下载 Windows 64 位试玩包](https://github.com/misaka-15476/project_by_ai/releases/download/v0.7.1/CHRONO-ECHO-v0.7.1-Win64.zip) · [本版说明](docs/V071.md)
-
-完整解压后运行 CHRONO-ECHO.exe。玩家只需下载这一个文件。GitHub 的 Source code 和 Code → Download ZIP 是开发用源码，不含可执行程序。Unity 工程位于 ChronoEchoUnity，获取当前开发版本可使用浅克隆。
+Unity 工程位于 `ChronoEchoUnity`（Unity 2022.3 LTS + `.NET 8` 确定性核心）。获取最新正式版源码可使用浅克隆：
 
 ~~~sh
-git clone --depth 1 --branch codex/v0.7.1 https://github.com/misaka-15476/project_by_ai.git
+git clone --depth 1 https://github.com/misaka-15476/project_by_ai.git
 ~~~
+
+### v3.0.3 PRO 核心亮点
+- **PRO 爽游战斗（无限蓝量 · 极短 CD · 施法无敌帧 · 自动全弹反）**：四大脉冲绝技 0 消耗随心连招——`[I]` 穿锋（`0.6s`）、`[O]` 星阵（`1.75s`）、`[H]` 升空（`1.25s`，重置空中冲刺）、`[Y]` 停摆（`6.0s`，强制时停 + 10 伤终结）；开局 9 HP + 平砍/冲刺双倍冷却回转，游戏内随时按 **`F1`** 呼出神技图鉴，支持全部 **18 项键位自由自定义与冲突互换**。
+- **30 房间类银河城立体世界 & 3 座钟声驿站**：26 条全双向无缝石拱门通路（52 端接口自动校验）、2 座多层竖井枢纽（熔炉深井 / 钟楼尖塔），靠近 3 座钟声驿站自动点亮并回满血，按 `N` 打开交互式 30 房世界总图按 `1`/`2`/`3` 瞬间传送。
+- **3 座极限跳跳乐 + 3 座逻辑解密殿堂**：`★钟摆深渊` / `★熔渣尖刺廊` / `★时序白宫` 与 `◆双音时律室` / `◆折射棱镜厅` / `◆三钟圣律室`（可视化像素电路连线、时停锁发条拉杆、弹反折射光棱、三音钟序锁）。
+- **双首领重制与 12 项专属华丽绝技**：摆锤骑士与终极首领「墨骸执行者 ARCHON-0」共新增 12 项招式，配备延迟扣血白条血槽与实时中文招式读条。
+- **六探索纪念印记 &「✦ 时序归零 · 真结局 ✦」**：解锁【圣白幻光】与【紫晶星纹】围巾/残影外观，集齐 10 枚记忆铜片或 6 枚探索印记唤醒金色真结局尾声。
+- **出厂验证**：`dotnet test ChronoEchoUnity/DotNetTests/ChronoEcho.Core.Tests.csproj` **531 / 531** 全部通过，实机 `-checkCity` / `-checkRoads` / `-checkPulse` 全绿通过。
+
+> 历史版本：[v0.7.1 试玩包](https://github.com/misaka-15476/project_by_ai/releases/download/v0.7.1/CHRONO-ECHO-v0.7.1-Win64.zip) · [v0.7.1 说明](docs/V071.md)
 
 ## 早期网页版
 
